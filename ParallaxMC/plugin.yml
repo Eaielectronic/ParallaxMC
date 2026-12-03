@@ -1,0 +1,56 @@
+name: ParallaxMC
+main: com.parallaxmc.ParallaxMC
+version: '@VERSION@'
+api-version: '1.21'
+author: Eaielectronic
+description: ParallaxMC - physics engine, rendering and player collisions in one jar
+commands:
+  parallax:
+    description: ParallaxMC moving structures
+    aliases: [re, pmc, rustengine]
+permissions:
+  parallaxmc.*:
+    description: Every ParallaxMC permission
+    default: op
+    children:
+      parallaxmc.admin: true
+      parallaxmc.player: true
+  parallaxmc.admin:
+    description: Every /parallax command, the server settings page of the menu, and messages about engine failures
+    default: op
+  parallaxmc.player:
+    description: Everything a player needs to build and ride without being admin
+    default: true
+    children:
+      parallaxmc.use: true
+      parallaxmc.menu: true
+      parallaxmc.menu.blocks: true
+      parallaxmc.menu.models: true
+      parallaxmc.menu.vehicles: true
+      parallaxmc.menu.tools: true
+      parallaxmc.tools: true
+      parallaxmc.build: true
+  parallaxmc.use:
+    description: Basic commands (/parallax menu, lang, key, guide, parts)
+    default: true
+  parallaxmc.menu:
+    description: Open the ParallaxMC menu with /parallax menu or the menu key
+    default: true
+  parallaxmc.menu.blocks:
+    description: Take functional blocks from the menu
+    default: true
+  parallaxmc.menu.models:
+    description: Take display models from the menu
+    default: true
+  parallaxmc.menu.vehicles:
+    description: Spawn vehicles and demos from the menu
+    default: true
+  parallaxmc.menu.tools:
+    description: Use the tools and actions page of the menu (assemble, links, wand, glue, remove)
+    default: true
+  parallaxmc.tools:
+    description: Use the wand, the link lead, the super glue and the model tools
+    default: true
+  parallaxmc.build:
+    description: Break and place blocks on structures (survival mining or creative)
+    default: true

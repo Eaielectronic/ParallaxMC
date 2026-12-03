@@ -1,0 +1,439 @@
+package com.parallaxmc.vertex;
+
+import com.parallaxmc.engine.Engine;
+import com.parallaxmc.engine.Structure;
+import com.parallaxmc.engine.diag.DiagLog;
+import com.parallaxmc.engine.machines.Feel;
+import com.parallaxmc.engine.nms.Frame;
+import com.parallaxmc.engine.nms.Net;
+import com.parallaxmc.engine.physics.Shapes;
+import com.parallaxmc.engine.physics.SimWorld;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.network.protocol.game.VecDelta;
+import net.minecraft.network.protocol.game.VecDeltaCodec;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.entity.Player;
+
+public final class Colliders {
+    private final Engine e;
+    private final double[] tmp = new double[3];
+
+    public Colliders(Engine e) {
+        this.e = e;
+    }
+
+    public void resetFlight(ServerPlayer sp) {
+        if (e.aboveGround != null) {
+            e.aboveGround.set(sp.connection, 0);
+        }
+    }
+
+    public void despawnAll(Player p, Rider v) {
+        Frame out = new Frame();
+        for (Structure s : v.s.spawned) {
+            out.add(Net.remove(s.allIds));
+        }
+        int k = 0;
+        for (boolean b : v.slotSpawned) {
+            if (b) {
+                k++;
+            }
+        }
+        int[] ids = new int[k * 2];
+        int j = 0;
+        for (int i = 0; i < v.slotSpawned.length; i++) {
+            if (v.slotSpawned[i]) {
+                ids[j++] = v.vehicle[i];
+                ids[j++] = v.shulker[i];
+            }
+        }
+        if (ids.length > 0) {
+            out.add(Net.remove(ids));
+        }
+        Net.send(Net.handle(p), out);
+    }
+
+    public void janitor(SimWorld sw) {
+        if (sw.tick % 200 != 17 || e.lastTickNanos > 6_000_000L || sw.stepUs > 20_000) {
+            return;
+        }
+        boolean slots = sw.tick % 600 == 17;
+        if (!slots) {
+            return;
+        }
+        for (Player p : sw.world.getPlayers()) {
+            Rider v = Rider.peek(e.sessions.get(p));
+            if (v == null) {
+                continue;
+            }
+            if (!VertexModule.of(e).seats.seated(p.getUniqueId())) {
+                DiagLog.line("RB tick=%d p=%s raison=rafraichissement-periodique", sw.tick, p.getName());
+                v.resetBoxes = true;
+                v.sweepAt = Bukkit.getCurrentTick() + 1;
+            }
+        }
+    }
+
+    public void colliders(SimWorld sw, Rider v, Player p, List<double[]> changes) {
+        if (v.sweepAt >= 0 && Bukkit.getCurrentTick() >= v.sweepAt) {
+            v.sweepAt = -1;
+            boolean[] touched = new boolean[v.vehicle.length];
+            if (changes != null) {
+                for (double[] c : changes) {
+                    int i = (int) c[1];
+                    if (i < touched.length) {
+                        touched[i] = true;
+                    }
+                }
+            }
+            for (int i = 0; i < touched.length; i++) {
+                if (!touched[i] && v.slotSpawned[i]) {
+                    park(v, i, p, v.s.out);
+                    e.gcGhostSlots++;
+                }
+            }
+        }
+        if (changes == null) {
+            return;
+        }
+        int k = v.vehicle.length;
+        for (double[] c : changes) {
+            int i = (int) c[1];
+            if (i >= k) {
+                continue;
+            }
+            if (VertexModule.of(e).trace != null) {
+                VertexModule.of(e).trace.box(p, c);
+            }
+            if (c[2] == 0) {
+                park(v, i, p, v.s.out);
+                continue;
+            }
+            float size = (float) c[6];
+            double vx = c[3] - e.riderOffsetX * size;
+            double vy = c[4] - e.riderOffset * size;
+            double vz = c[5];
+            v.slotBody[i] = 1;
+            v.slotSize[i] = size;
+            if (!v.slotSpawned[i]) {
+                v.s.out.add(Net.spawn(v.vehicle[i], EntityTypes.ITEM_DISPLAY, vx, vy, vz));
+                v.slotCodec[i] = new VecDeltaCodec();
+                v.slotCodec[i].setBase(new Vec3(vx, vy, vz));
+                v.s.out.add(Net.spawn(v.shulker[i], EntityTypes.SHULKER, vx, vy, vz));
+                v.s.out.add(Net.data(v.shulker[i], Net.shulker()));
+                v.s.out.add(Net.passengers(v.vehicle[i], v.shulker[i]));
+                v.slotSpawned[i] = true;
+                v.gotSize[i] = 1f;
+            } else {
+                VecDeltaCodec cd = v.slotCodec[i];
+                Vec3 at = new Vec3(vx, vy, vz);
+                VecDelta d = cd == null ? null : cd.tryEncode(at);
+                if (cd != null && cd.encodeX(at) == 0 && cd.encodeY(at) == 0 && cd.encodeZ(at) == 0) {
+                    d = null;
+                } else if (d != null) {
+                    v.s.out.add(Net.move(v.vehicle[i], d));
+                    cd.setBase(at);
+                } else {
+                    v.s.out.add(Net.sync(v.vehicle[i], vx, vy, vz));
+                    if (cd == null) {
+                        v.slotCodec[i] = cd = new VecDeltaCodec();
+                    }
+                    cd.setBase(at);
+                }
+            }
+            if (v.gotSize[i] != size) {
+                v.s.out.add(Net.scale(v.shulker[i], size));
+                v.gotSize[i] = size;
+            }
+        }
+    }
+
+    public void park(Rider v, int i, Player p, Frame out) {
+        v.slotBody[i] = -1;
+        if (v.slotSpawned[i]) {
+            out.add(Net.remove(new int[] {v.vehicle[i], v.shulker[i]}));
+            v.slotSpawned[i] = false;
+            v.gotSize[i] = 1f;
+        }
+    }
+
+    public void pocketsWorld(SimWorld sw) {
+        List<Player> ps = sw.world.getPlayers();
+        for (Structure s : sw.bodies.values()) {
+            if (!s.hasInfo || s.pocket.length == 0) {
+                continue;
+            }
+            boolean near = false;
+            for (Player pl : ps) {
+                Location l = pl.getLocation();
+                if (Math.abs(l.getX() - s.px) < s.radius + 48 && Math.abs(l.getZ() - s.pz) < s.radius + 48) {
+                    near = true;
+                    break;
+                }
+            }
+            if (!near) {
+                continue;
+            }
+            boolean dry = s.pocketWorld != null && s.pocketWorld.isEmpty();
+            int every = s.moved ? (dry ? 5 : 1) : 200;
+            if (s.pocketWorld != null && (sw.tick + s.id) % every != 0) {
+                continue;
+            }
+            if (s.pocketSeen == null) {
+                s.pocketSeen = new Long2IntOpenHashMap();
+            }
+            BlockPos.MutableBlockPos bp = new BlockPos.MutableBlockPos();
+            long lastKey = Long.MIN_VALUE;
+            for (int idx = 0; idx < s.pocket.length; idx++) {
+                long pk = s.pocket[idx];
+                for (float[] o : e.POCKET_PROBES) {
+                    Structure.localToWorld(Shapes.unX(pk) + 0.5f + o[0] - s.comX, Shapes.unY(pk) + 0.5f + o[1] - s.comY, Shapes.unZ(pk) + 0.5f + o[2] - s.comZ, s.px, s.py, s.pz, s.qx, s.qy, s.qz, s.qw, tmp);
+                    bp.set((int) Math.floor(tmp[0]), (int) Math.floor(tmp[1]), (int) Math.floor(tmp[2]));
+                    long k = bp.asLong();
+                    if (k == lastKey) {
+                        continue;
+                    }
+                    lastKey = k;
+                    if (s.pocketSeen.containsKey(k)) {
+                        s.pocketSeen.put(k, sw.tick);
+                        continue;
+                    }
+                    BlockState st = sw.level.getBlockStateIfLoaded(bp);
+                    if (st != null && !st.getFluidState().isEmpty() && st.getCollisionShape(sw.level, bp).isEmpty()) {
+                        s.pocketSeen.put(k, sw.tick);
+                    }
+                }
+            }
+            int keep = sw.tick - 10;
+            s.pocketSeen.long2IntEntrySet().removeIf(en -> en.getIntValue() < keep);
+            LongOpenHashSet fresh = new LongOpenHashSet(s.pocketSeen.keySet());
+            if (s.pocketWorld == null || !s.pocketWorld.equals(fresh)) {
+                s.pocketWorld = fresh;
+            }
+            s.pocketTick = sw.tick;
+        }
+    }
+
+    public void pockets(SimWorld sw, Rider v, Player p) {
+        Location l = p.getLocation();
+        BlockState air = Blocks.AIR.defaultBlockState();
+        for (Structure s : sw.bodies.values()) {
+            LongOpenHashSet now = s.pocketWorld;
+            LongOpenHashSet had = v.pockets.get(s);
+            boolean near = now != null && !now.isEmpty() && Math.abs(s.px - l.getX()) < s.radius + 40 && Math.abs(s.pz - l.getZ()) < s.radius + 40;
+            if (!near) {
+                if (had != null) {
+                    restore(sw, v, had);
+                    v.pockets.remove(s);
+                    v.pocketsFrom.remove(s);
+                }
+                continue;
+            }
+            if (had == null) {
+                had = new LongOpenHashSet();
+                v.pockets.put(s, had);
+            }
+            boolean refresh = s.pocketTick == sw.tick && (sw.tick + s.id) % 200 == 0;
+            if (!refresh && v.pocketsFrom.get(s) == now) {
+                continue;
+            }
+            v.pocketsFrom.put(s, now);
+            LongIterator it = now.iterator();
+            while (it.hasNext()) {
+                long k = it.nextLong();
+                if (had.add(k) || refresh) {
+                    v.s.out.add(Net.block(BlockPos.of(k), air));
+                }
+            }
+            LongIterator old = had.iterator();
+            while (old.hasNext()) {
+                long k = old.nextLong();
+                if (!now.contains(k)) {
+                    old.remove();
+                    BlockPos bp = BlockPos.of(k);
+                    v.s.out.add(Net.blockUpdate(sw.level, bp));
+                }
+            }
+        }
+        Iterator<Map.Entry<Structure, LongOpenHashSet>> e = v.pockets.entrySet().iterator();
+        while (e.hasNext()) {
+            Map.Entry<Structure, LongOpenHashSet> en = e.next();
+            if (!sw.bodies.containsKey(en.getKey().id)) {
+                restore(sw, v, en.getValue());
+                v.pocketsFrom.remove(en.getKey());
+                e.remove();
+            }
+        }
+        BlockPos eye = BlockPos.containing(l.getX(), p.getEyeLocation().getY(), l.getZ());
+        long ek = eye.asLong();
+        for (Structure s : sw.bodies.values()) {
+            if (s.pocketWorld != null && s.pocketWorld.contains(ek)) {
+                if (p.getRemainingAir() < p.getMaximumAir()) {
+                    p.setRemainingAir(p.getMaximumAir());
+                }
+                v.inPocket = true;
+                return;
+            }
+        }
+        v.inPocket = false;
+    }
+
+    public void restore(SimWorld sw, Rider v, LongOpenHashSet set) {
+        LongIterator it = set.iterator();
+        while (it.hasNext()) {
+            v.s.out.add(Net.blockUpdate(sw.level, BlockPos.of(it.nextLong())));
+        }
+    }
+
+    public void setGravity(Rider v, Player p, double g) {
+        if (Math.abs(v.gravitySent - g) < 1e-6) {
+            return;
+        }
+        v.gravitySent = g;
+        v.s.out.add(Net.gravity(p.getEntityId(), g));
+        org.bukkit.attribute.AttributeInstance a = p.getAttribute(org.bukkit.attribute.Attribute.GRAVITY);
+        if (a != null) {
+            a.setBaseValue(g);
+        }
+    }
+
+    public static final double SLIDE_FRICTION = 0.0;
+    public static final double SLIDE_AIR = (1.0 - 0.98) / (1.0 - 0.91);
+
+    public void setSlide(Rider v, Player p, boolean on) {
+        int want = on ? 1 : 0;
+        if (v.slideSent == want) {
+            return;
+        }
+        v.slideSent = want;
+        double f = on ? SLIDE_FRICTION : 1.0;
+        double d = on ? SLIDE_AIR : 1.0;
+        v.s.out.add(Net.slide(p.getEntityId(), f, d));
+        ServerPlayer sp = Net.handle(p);
+        net.minecraft.world.entity.ai.attributes.AttributeInstance fa = sp.getAttribute(Attributes.FRICTION_MODIFIER);
+        if (fa != null) {
+            fa.setBaseValue(f);
+        }
+        net.minecraft.world.entity.ai.attributes.AttributeInstance da = sp.getAttribute(Attributes.AIR_DRAG_MODIFIER);
+        if (da != null) {
+            da.setBaseValue(d);
+        }
+    }
+
+    public void resetGravity(Player p) {
+        org.bukkit.attribute.AttributeInstance a = p.getAttribute(org.bukkit.attribute.Attribute.GRAVITY);
+        if (a != null && Math.abs(a.getBaseValue() - a.getDefaultValue()) > 1e-9) {
+            a.setBaseValue(a.getDefaultValue());
+        }
+        ServerPlayer sp = Net.handle(p);
+        for (Holder<net.minecraft.world.entity.ai.attributes.Attribute> h : List.of(Attributes.FRICTION_MODIFIER, Attributes.AIR_DRAG_MODIFIER)) {
+            net.minecraft.world.entity.ai.attributes.AttributeInstance s = sp.getAttribute(h);
+            if (s != null && Math.abs(s.getBaseValue() - 1.0) > 1e-9) {
+                s.setBaseValue(1.0);
+            }
+        }
+        Rider v = Rider.peek(e.sessions.get(p));
+        if (v != null) {
+            v.gravitySent = -1;
+            v.slideSent = -1;
+        }
+    }
+
+    public void carry(SimWorld sw, Rider v, Player p, double[] c, double[] r) {
+        boolean lying = VertexModule.of(e).bunks.sleeping(p.getUniqueId());
+        if (Feel.climbing(p.getUniqueId())) {
+            v.carrying = false;
+            v.carrier = -1;
+            setGravity(v, p, e.GRAVITY_DEFAULT);
+            setSlide(v, p, false);
+            return;
+        }
+        if (lying || VertexModule.of(e).seats.seated(p.getUniqueId())) {
+            v.carrying = false;
+            v.carrier = -1;
+            setGravity(v, p, lying ? 0.0 : e.GRAVITY_DEFAULT);
+            setSlide(v, p, false);
+            return;
+        }
+        float yaw = e.rotateView && c != null ? (float) c[4] : 0f;
+        if (c != null && !e.carryMode.equals("off")) {
+            v.carrying = true;
+            v.carrier = (int) c[0];
+            v.carriedTicks++;
+            ServerPlayer sp = Net.handle(p);
+            sp.fallDistance = 0;
+            if (e.aboveGround != null) {
+                e.aboveGround.set(sp.connection, 0);
+            }
+        } else if (v.carrying) {
+            v.carrying = false;
+            v.carrier = -1;
+            v.carriedTicks = 0;
+        }
+        double sx = 0;
+        double sy = 0;
+        double sz = 0;
+        double px = 0;
+        double py = 0;
+        double pz = 0;
+        double g = e.GRAVITY_DEFAULT;
+        boolean slide = false;
+        boolean placed = false;
+        double y = 0;
+        double vy = 0;
+        if (r != null && !e.carryMode.equals("off")) {
+            placed = r[0] != 0;
+            y = r[1];
+            vy = r[2];
+            sx = r[3];
+            sy = r[4];
+            sz = r[5];
+            px = r[6];
+            py = r[7];
+            pz = r[8];
+            g = r[9];
+            slide = r[10] != 0;
+            if (sy > 0.002 || placed) {
+                ServerPlayer sp = Net.handle(p);
+                sp.fallDistance = 0;
+                if (e.aboveGround != null) {
+                    e.aboveGround.set(sp.connection, 0);
+                }
+            }
+        }
+        if (Bukkit.getCurrentTick() < v.hoverUntil) {
+            g = 0.0;
+        }
+        setGravity(v, p, VertexModule.of(e).bunks.rising(p.getUniqueId()) ? 0.0 : g);
+        setSlide(v, p, slide);
+        Location l = p.getLocation();
+        if (DiagLog.on()) {
+            DiagLog.line("OUT tick=%d ms=%d p=%s placed=%b y=%.4f vy=%.4f shift=(%.4f,%.4f,%.4f) yaw=%.4f push=(%.4f,%.4f,%.4f) g=%.4f glisse=%b car=%d carried=%b ground=%b pos=(%.4f,%.4f,%.4f) ping=%d", sw.tick, System.currentTimeMillis(), p.getName(), placed, y, vy, sx, sy, sz, yaw, px, py, pz, g, slide, v.carrier, v.carrying, p.isOnGround(), l.getX(), l.getY(), l.getZ(), p.getPing());
+        }
+        if (placed) {
+            v.s.out.add(Net.placeY(sx, y, sz, yaw, vy));
+        } else if (Math.abs(sx) + Math.abs(sy) + Math.abs(sz) > 1e-7 || Math.abs(yaw) > 1e-4) {
+            v.s.out.add(Net.shift(sx, sy, sz, yaw));
+        }
+        if (Math.abs(px) + Math.abs(py) + Math.abs(pz) > 1e-7) {
+            v.s.out.add(Net.push(l.getX(), l.getZ(), px, py, pz));
+        }
+        if (VertexModule.of(e).trace != null) {
+            VertexModule.of(e).trace.row(sw, v, p, c, null, px, py, pz, sx, sy, sz, g);
+        }
+    }
+}

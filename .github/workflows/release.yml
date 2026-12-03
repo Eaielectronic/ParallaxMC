@@ -1,0 +1,183 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [release.properties]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      channel: ${{ steps.v.outputs.channel }}
+      minecraft: ${{ steps.v.outputs.minecraft }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          v=$(tools/version.sh)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "channel=$(tools/version.sh channel)" >> "$GITHUB_OUTPUT"
+          echo "minecraft=$(tools/version.sh minecraft)" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v$v already exists, nothing to do."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  natives:
+    needs: meta
+    if: needs.meta.outputs.exists == 'false'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, ztarget: x86_64-unknown-linux-gnu.2.17, platform: linux-x86_64, file: librphys.so, efile: librphys_engine.so, zig: true }
+          - { os: ubuntu-22.04, target: aarch64-unknown-linux-gnu, ztarget: aarch64-unknown-linux-gnu.2.17, platform: linux-aarch64, file: librphys.so, efile: librphys_engine.so, zig: true }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, ztarget: '', platform: windows-x86_64, file: rphys.dll, efile: rphys_engine.dll, zig: false }
+          - { os: ubuntu-22.04, target: aarch64-apple-darwin, ztarget: aarch64-apple-darwin, platform: macos-aarch64, file: librphys.dylib, efile: librphys_engine.dylib, zig: true }
+          - { os: ubuntu-22.04, target: x86_64-apple-darwin, ztarget: x86_64-apple-darwin, platform: macos-x86_64, file: librphys.dylib, efile: librphys_engine.dylib, zig: true }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+      - name: Zig linker
+        if: matrix.zig
+        run: pip install cargo-zigbuild
+      - name: Build native libraries (zig)
+        if: matrix.zig
+        run: cargo zigbuild --release --locked --target ${{ matrix.ztarget }} -p rphys -p rphys-engine
+      - name: Build native libraries
+        if: ${{ !matrix.zig }}
+        shell: bash
+        run: cargo build --release --locked --target ${{ matrix.target }} -p rphys -p rphys-engine
+      - name: Native tests
+        if: matrix.platform == 'linux-x86_64'
+        run: cargo test --release --locked
+      - name: Rust API crate
+        if: matrix.platform == 'linux-x86_64' || matrix.platform == 'windows-x86_64'
+        working-directory: ParallaxMCAPI/rust
+        shell: bash
+        run: cargo build --release
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p out/${{ matrix.platform }}
+          cp target/${{ matrix.target }}/release/${{ matrix.file }} out/${{ matrix.platform }}/
+          cp target/${{ matrix.target }}/release/${{ matrix.efile }} out/${{ matrix.platform }}/
+          ls -l out/${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: natives-${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  jars:
+    needs: [meta, natives]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: natives-*
+          path: natives
+          merge-multiple: true
+      - name: Check natives
+        run: |
+          for p in linux-x86_64/librphys.so linux-aarch64/librphys.so windows-x86_64/rphys.dll macos-aarch64/librphys.dylib macos-x86_64/librphys.dylib linux-x86_64/librphys_engine.so linux-aarch64/librphys_engine.so windows-x86_64/rphys_engine.dll macos-aarch64/librphys_engine.dylib macos-x86_64/librphys_engine.dylib; do
+            test -s "natives/$p" || { echo "missing natives/$p"; exit 1; }
+          done
+          find natives -type f -exec ls -l {} \;
+      - name: Server classes (Purpur ${{ needs.meta.outputs.minecraft }})
+        run: |
+          mkdir -p ci/server
+          curl -fsSL -o ci/server/server.jar "https://api.purpurmc.org/v2/purpur/${{ needs.meta.outputs.minecraft }}/latest/download"
+          cd ci/server && java -Dpaperclip.patchonly=true -jar server.jar
+      - name: Build jars
+        run: SERVER=ci/server NATIVES_DIR="$PWD/natives" SKIP_NATIVE=1 SKIP_CREATE=1 ./build.sh
+      - name: Check jars
+        run: |
+          v='${{ needs.meta.outputs.version }}'
+          for j in ParallaxMC ParallaxMC-Engine ParallaxMC-Vertex; do
+            for p in linux-x86_64/librphys.so linux-aarch64/librphys.so windows-x86_64/rphys.dll macos-aarch64/librphys.dylib macos-x86_64/librphys.dylib; do
+              unzip -l "dist/$j.jar" | grep -q "natives/$p" || { echo "$j.jar lacks $p"; exit 1; }
+            done
+          done
+          for p in linux-x86_64/librphys.so windows-x86_64/rphys.dll macos-aarch64/librphys.dylib; do
+            a=$(unzip -p dist/ParallaxMC-Engine.jar "natives/$p" | sha256sum)
+            b=$(unzip -p dist/ParallaxMC.jar "natives/$p" | sha256sum)
+            c=$(unzip -p dist/ParallaxMC-Vertex.jar "natives/$p" | sha256sum)
+            [ "$a" != "$b" ] || { echo "ParallaxMC-Engine.jar carries the full library for $p"; exit 1; }
+            [ "$b" = "$c" ] || { echo "ParallaxMC-Vertex.jar and ParallaxMC.jar differ for $p"; exit 1; }
+          done
+          for j in ParallaxMC ParallaxMC-Engine ParallaxMC-Render ParallaxMC-Vertex; do
+            unzip -p "dist/$j.jar" plugin.yml | grep -q "version: '$v'" || { echo "$j.jar has a wrong version"; exit 1; }
+          done
+          test ! -e dist/private/ParallaxMC-Create.jar
+      - name: Release notes
+        run: |
+          v='${{ needs.meta.outputs.version }}'
+          prev=$(git tag --list 'v*' --sort=-creatordate | head -1)
+          {
+            echo "ParallaxMC $v (${{ needs.meta.outputs.channel }}) for Paper and Purpur ${{ needs.meta.outputs.minecraft }}, Java 25."
+            echo
+            echo "Native engine included for Linux (x86_64, ARM64), Windows (x86_64) and macOS (Apple Silicon, Intel)."
+            echo
+            echo "| File | Use |"
+            echo "|---|---|"
+            echo "| ParallaxMC.jar | The whole plugin: engine, rendering and player collisions. Install this one, alone. |"
+            echo "| ParallaxMC-Engine.jar | The engine only. Add ParallaxMC-Render.jar and ParallaxMC-Vertex.jar to get the same as ParallaxMC.jar. |"
+            echo "| ParallaxMC-Render.jar | Rendering of the structures. Needs ParallaxMC-Engine.jar. |"
+            echo "| ParallaxMC-Vertex.jar | Player collisions on moving structures. Needs ParallaxMC-Engine.jar. |"
+            echo "| parallaxmc-api.jar | Java API to compile your own extensions against. |"
+            echo
+            if [ -f "release-notes/$v.md" ]; then
+              cat "release-notes/$v.md"
+            elif [ -n "$prev" ]; then
+              echo "Changes since $prev:"
+              echo
+              git log --no-merges --format='- %s' "$prev..HEAD"
+            fi
+          } > notes.md
+          cat notes.md
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v='${{ needs.meta.outputs.version }}'
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"v$v\") | .id"); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          flags=()
+          if [ '${{ needs.meta.outputs.channel }}' != release ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release create "v$v" \
+            dist/ParallaxMC.jar dist/ParallaxMC-Engine.jar dist/ParallaxMC-Render.jar dist/ParallaxMC-Vertex.jar dist/parallaxmc-api.jar \
+            --target "$GITHUB_SHA" \
+            --title "ParallaxMC $v (${{ needs.meta.outputs.channel }})" \
+            --notes-file notes.md \
+            "${flags[@]}"

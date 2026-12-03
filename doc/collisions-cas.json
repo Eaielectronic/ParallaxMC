@@ -1,0 +1,977 @@
+[
+  {
+    "id": "dalle_basse",
+    "famille": "Dalles",
+    "blocs": [
+      "minecraft:oak_slab",
+      "minecraft:stone_slab",
+      "minecraft:smooth_stone_slab",
+      "minecraft:brick_slab"
+    ],
+    "forme": "boîte pleine 16/16 en x et z, hauteur 0-8/16 (0 à 0,5 bloc)",
+    "variantes": "type=bottom (valeur par défaut)",
+    "piege": "une AABB 1x1x1 surestime la hauteur et bloque le joueur ; la marche de 0,5 doit être franchie automatiquement ; sur un navire qui tourne, la face supérieure n'est pas sur la grille entière",
+    "fait": true
+  },
+  {
+    "id": "dalle_haute",
+    "famille": "Dalles",
+    "blocs": [
+      "minecraft:oak_slab",
+      "minecraft:stone_slab",
+      "minecraft:cobblestone_slab"
+    ],
+    "forme": "boîte pleine 16/16 en x et z, hauteur 8-16/16",
+    "variantes": "type=top",
+    "piege": "le plafond est à 0,5 au-dessus de la base du bloc ; un joueur qui saute sous la dalle heurte la face basse décalée de 0,5",
+    "fait": true
+  },
+  {
+    "id": "dalle_double",
+    "famille": "Dalles",
+    "blocs": [
+      "minecraft:oak_slab (type=double)",
+      "minecraft:stone_slab (type=double)"
+    ],
+    "forme": "cube plein 16/16 x 16/16 x 16/16",
+    "variantes": "type=double (deux dalles superposées, même forme qu'un cube)",
+    "piege": "une dalle double est un cube plein pour la collision alors que les dalles simples ne le sont pas ; l'état doit basculer sans changer de bloc côté physique",
+    "fait": true
+  },
+  {
+    "id": "escalier_droit",
+    "famille": "Escaliers",
+    "blocs": [
+      "minecraft:oak_stairs",
+      "minecraft:stone_stairs",
+      "minecraft:brick_stairs"
+    ],
+    "forme": "deux boîtes : marche basse pleine 16/16 en x,z et hauteur 0-8/16, plus la moitié arrière 16/16 en largeur sur 8/16 de profondeur, hauteur 8-16/16",
+    "variantes": "facing (4 directions), half=bottom, shape=straight ; la moitié haute est du côté opposé à facing",
+    "piege": "une AABB unique 1x1x1 bloque la montée ; il faut décomposer en deux boîtes ; la marche de 0,5 doit être gravie sans saut ; en rotation, les deux boîtes doivent tourner ensemble",
+    "fait": true
+  },
+  {
+    "id": "escalier_renverse",
+    "famille": "Escaliers",
+    "blocs": [
+      "minecraft:oak_stairs (half=top)",
+      "minecraft:stone_stairs (half=top)"
+    ],
+    "forme": "deux boîtes : moitié haute pleine 16/16 en x,z hauteur 8-16/16, plus la moitié avant 8/16 de profondeur hauteur 0-8/16",
+    "variantes": "half=top ; facing (4 directions) ; shape=straight",
+    "piege": "la marche est au-dessus de la tête du joueur et le dessous est vide : un joueur sous l'escalier renversé ne doit pas se coincer sur la moitié basse",
+    "fait": true
+  },
+  {
+    "id": "escalier_angle_interieur",
+    "famille": "Escaliers",
+    "blocs": [
+      "minecraft:oak_stairs (shape=inner_left/inner_right)",
+      "minecraft:stone_stairs (shape=inner_*)"
+    ],
+    "forme": "marche basse pleine 16/16 hauteur 0-8/16, plus trois quadrants 8x8 en haut (hauteur 8-16/16) formant un L",
+    "variantes": "shape=inner_left, inner_right ; half=bottom ou top ; facing",
+    "piege": "forme en L sur 3 quadrants : une seule AABB couvre à tort le quadrant manquant, donc le joueur est bloqué dans un vide ; il faut trois boîtes",
+    "fait": true
+  },
+  {
+    "id": "escalier_angle_exterieur",
+    "famille": "Escaliers",
+    "blocs": [
+      "minecraft:oak_stairs (shape=outer_left/outer_right)",
+      "minecraft:stone_stairs (shape=outer_*)"
+    ],
+    "forme": "marche basse pleine 16/16 hauteur 0-8/16, plus un seul quadrant 8x8 en haut (hauteur 8-16/16)",
+    "variantes": "shape=outer_left, outer_right ; half=bottom ou top ; facing",
+    "piege": "un quadrant seul en hauteur : le joueur peut poser un pied à côté sans être soutenu ; l'arête du quadrant doit être gérée en bord de boîte pour ne pas l'éjecter",
+    "fait": true
+  },
+  {
+    "id": "porte_bois_fermee",
+    "famille": "Portes",
+    "blocs": [
+      "minecraft:oak_door",
+      "minecraft:spruce_door",
+      "minecraft:iron_door"
+    ],
+    "forme": "panneau de 3/16 d'épaisseur contre une face du bloc (z 0-3/16 ou z 13-16/16 selon facing), hauteur 0-16/16 pour chaque moitié",
+    "variantes": "facing (4 directions), open=false, hinge=left/right, half=lower/upper ; la forme est la même pour les deux moitiés",
+    "piege": "panneau fin de 3/16 : au-dessus de 1/16 mais très mince ; une approximation qui arrondit l'épaisseur peut laisser passer le joueur ou le bloquer contre le vide",
+    "fait": true
+  },
+  {
+    "id": "porte_bois_ouverte",
+    "famille": "Portes",
+    "blocs": [
+      "minecraft:oak_door (open=true)",
+      "minecraft:spruce_door (open=true)"
+    ],
+    "forme": "même panneau de 3/16 d'épaisseur hauteur 0-16/16, déplacé sur la face opposée au facing selon hinge",
+    "variantes": "open=true ; facing ; hinge=left/right ; half=lower/upper",
+    "piege": "le panneau change de côté quand la porte s'ouvre : la boîte doit être recalculée à chaque changement d'état, sinon un joueur reste bloqué dans l'ancienne position",
+    "fait": false
+  },
+  {
+    "id": "porte_moitie_superieure",
+    "famille": "Portes",
+    "blocs": [
+      "minecraft:oak_door (half=upper)",
+      "minecraft:iron_door (half=upper)"
+    ],
+    "forme": "même panneau de 3/16 hauteur 0-16/16 ; la moitié haute n'a pas de forme indépendante",
+    "variantes": "half=upper ; open=true ou false ; facing",
+    "piege": "chaque moitié de porte est un bloc distinct avec la même forme : sur un navire, deux blocs superposés doivent être traités comme une seule porte pour l'orientation",
+    "fait": true
+  },
+  {
+    "id": "trappe_basse_fermee",
+    "famille": "Trappes",
+    "blocs": [
+      "minecraft:oak_trapdoor (half=bottom, open=false)",
+      "minecraft:iron_trapdoor (half=bottom, open=false)"
+    ],
+    "forme": "dalle pleine 16/16 en x,z, hauteur 0-3/16",
+    "variantes": "half=bottom ; open=false",
+    "piege": "très fine (3/16) : elle est au-dessous de la hauteur de marche (0,5), donc franchissable ; ne pas la traiter comme une dalle de 8/16",
+    "fait": true
+  },
+  {
+    "id": "trappe_haute_fermee",
+    "famille": "Trappes",
+    "blocs": [
+      "minecraft:oak_trapdoor (half=top, open=false)",
+      "minecraft:iron_trapdoor (half=top, open=false)"
+    ],
+    "forme": "dalle pleine 16/16 en x,z, hauteur 13-16/16",
+    "variantes": "half=top ; open=false",
+    "piege": "le joueur qui saute heurte la face basse à 13/16 ; le plafond est une dalle fine qui peut faire descendre le joueur sur le navire",
+    "fait": true
+  },
+  {
+    "id": "trappe_ouverte",
+    "famille": "Trappes",
+    "blocs": [
+      "minecraft:oak_trapdoor (open=true)",
+      "minecraft:iron_trapdoor (open=true)"
+    ],
+    "forme": "panneau vertical de 3/16 d'épaisseur collé à la face indiquée par facing, pleine hauteur 0-16/16",
+    "variantes": "open=true ; facing ; half=bottom ou top (la position du panneau reste à la face)",
+    "piege": "panneau vertical fin : son épaisseur passe de horizontale à verticale à l'ouverture ; une boîte horizontale mal mise à jour bloque ou traverse",
+    "fait": true
+  },
+  {
+    "id": "portail_cloture_ferme",
+    "famille": "Portails de clôture",
+    "blocs": [
+      "minecraft:oak_fence_gate (open=false)",
+      "minecraft:spruce_fence_gate (open=false)"
+    ],
+    "forme": "boîte de 1,5 bloc de haut (0-24/16) pleine largeur 16/16 sur un axe, épaisseur 4/16 centrée sur l'autre axe (approx.)",
+    "variantes": "facing (nord/sud ou est/ouest), open=false, in_wall=true/false",
+    "piege": "1,5 de haut : le joueur ne peut pas sauter par-dessus sans cadence ; la boîte est orientée selon facing et doit tourner avec le navire",
+    "fait": true
+  },
+  {
+    "id": "portail_cloture_ouvert",
+    "famille": "Portails de clôture",
+    "blocs": [
+      "minecraft:oak_fence_gate (open=true)",
+      "minecraft:spruce_fence_gate (open=true)"
+    ],
+    "forme": "pas de collision (forme vide) : le joueur traverse le portail ouvert",
+    "variantes": "open=true ; facing ; in_wall=true/false",
+    "piege": "la forme disparaît à l'ouverture : le passage doit être libre et la boîte ajoutée au même instant que l'ouverture",
+    "fait": true
+  },
+  {
+    "id": "cloture",
+    "famille": "Clôtures",
+    "blocs": [
+      "minecraft:oak_fence",
+      "minecraft:nether_brick_fence",
+      "minecraft:spruce_fence"
+    ],
+    "forme": "poteau central 4/16 (x,z 6-10/16) hauteur 0-24/16 (1,5 bloc) ; chaque bras connecté est une boîte 4/16 de large (x ou z 6-10/16 vers le bord) hauteur 0-24/16 (approx.)",
+    "variantes": "north, east, south, west (true/false) selon connexions aux voisins",
+    "piege": "une clôture a plusieurs boîtes selon ses voisins ; si une connexion change, la forme change ; le haut à 1,5 bloc ne se franchit pas en saut normal",
+    "fait": true
+  },
+  {
+    "id": "muret",
+    "famille": "Murs",
+    "blocs": [
+      "minecraft:cobblestone_wall",
+      "minecraft:stone_brick_wall",
+      "minecraft:mossy_cobblestone_wall"
+    ],
+    "forme": "poteau central 8/16 (x,z 4-12/16) hauteur 0-24/16 (1,5 bloc) ; bras 6/16 (5-11/16) hauteur 0-24/16 jusqu'au bord (approx.)",
+    "variantes": "up=true/false ; north, east, south, west (none, low, tall) ; low = bras plus bas",
+    "piege": "un mur bas (low) a une hauteur de collision différente du mur haut (tall) ; l'état peut changer à chaque voisin, donc il faut régénérer les boîtes",
+    "fait": true
+  },
+  {
+    "id": "vitre_et_barreaux",
+    "famille": "Vitres et barreaux",
+    "blocs": [
+      "minecraft:glass_pane",
+      "minecraft:iron_bars",
+      "minecraft:white_stained_glass_pane"
+    ],
+    "forme": "poteau central 2/16 (x,z 7-9/16) hauteur 0-16/16 ; bras de 2/16 d'épaisseur (7-9/16) jusqu'au bord pour chaque côté connecté, hauteur 0-16/16",
+    "variantes": "north, east, south, west (true/false) ; sans connexion le poteau seul reste",
+    "piege": "boîtes très minces (2/16) : le joueur peut glisser le long d'un bras s'il est sur le bord ; la boîte de bras doit être présente pour bloquer, sinon le joueur traverse",
+    "fait": true
+  },
+  {
+    "id": "lit",
+    "famille": "Lits",
+    "blocs": [
+      "minecraft:white_bed",
+      "minecraft:red_bed",
+      "minecraft:oak_bed"
+    ],
+    "forme": "deux blocs ; chaque moitié est une boîte 16/16 x 16/16 avec hauteur 0-9/16 (0,5625 bloc)",
+    "variantes": "part=head/foot ; facing ; occupied=true/false",
+    "piege": "9/16 n'est pas une dalle de 8/16 : le joueur doit franchir 0,5625 ; les deux moitiés sont des blocs séparés qu'il faut relier sur le même navire",
+    "fait": true
+  },
+  {
+    "id": "tapis",
+    "famille": "Tapis",
+    "blocs": [
+      "minecraft:white_carpet",
+      "minecraft:red_carpet",
+      "minecraft:black_carpet"
+    ],
+    "forme": "pas de collision (forme vide) ; le joueur marche à travers le tapis sans être soutenu",
+    "variantes": "color (16 couleurs)",
+    "piege": "non solide : la détection de sol ne doit pas le considérer comme support, sinon le joueur flotte sur un tapis",
+    "fait": false
+  },
+  {
+    "id": "couches_de_neige",
+    "famille": "Neige",
+    "blocs": [
+      "minecraft:snow (layers=1 à 8)"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-2n/16 pour n=1 à 8 (approx.) ; n=1 n'a pas de collision (vide)",
+    "variantes": "layers=1 à 8 ; pour n>=2 la hauteur de collision suit 2(n-1)/16 (approx., à vérifier)",
+    "piege": "la hauteur change par paliers de 2/16 ; un couche n=1 est franchissable à pied ; une couche haute doit être gérée comme une marche et non comme un cube",
+    "fait": true
+  },
+  {
+    "id": "sable_des_ames",
+    "famille": "Sols mous",
+    "blocs": [
+      "minecraft:soul_sand"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-14/16",
+    "variantes": "aucune (un seul état)",
+    "piege": "marche plus basse de 2/16 que le sol ; le joueur est pénalisé par la hauteur à monter, et le bord supérieur n'est pas au niveau de la grille",
+    "fait": true
+  },
+  {
+    "id": "boue",
+    "famille": "Sols mous",
+    "blocs": [
+      "minecraft:mud"
+    ],
+    "forme": "cube plein 16/16 en collision (la demande mentionnait 14/16 : non confirmé, à vérifier dans le code du jeu)",
+    "variantes": "aucune",
+    "piege": "si la hauteur réelle est 14/16 c'est une marche basse ; à confirmer avant d'implémenter",
+    "fait": true
+  },
+  {
+    "id": "terre_labouree",
+    "famille": "Sols partiels",
+    "blocs": [
+      "minecraft:farmland"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-15/16",
+    "variantes": "moisture=0 à 7 (sans effet sur la collision)",
+    "piege": "un demi-pas plus bas que le sol normal ; le joueur peut tomber dans un trou de 1/16 si l'approximation arrondit à 1 bloc",
+    "fait": true
+  },
+  {
+    "id": "chemin_de_terre",
+    "famille": "Sols partiels",
+    "blocs": [
+      "minecraft:dirt_path"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-15/16",
+    "variantes": "aucune",
+    "piege": "même problème que la terre labourée : le sol est à 15/16 et le joueur peut glisser dessus",
+    "fait": true
+  },
+  {
+    "id": "coffre",
+    "famille": "Coffres",
+    "blocs": [
+      "minecraft:chest",
+      "minecraft:trapped_chest",
+      "minecraft:ender_chest"
+    ],
+    "forme": "boîte x 1-15/16, y 0-14/16, z 1-15/16 (inset de 1/16 sur les côtés, 14/16 de haut)",
+    "variantes": "facing (4 directions), type=single/left/right pour le double coffre (double coffre = deux boîtes adjacentes)",
+    "piege": "le coffre est en retrait et plus bas que 1 bloc : une arête en retrait peut être contournée ; le double coffre forme une boîte de 30/16 de large à traiter comme deux boîtes",
+    "fait": true
+  },
+  {
+    "id": "table_enchantement",
+    "famille": "Tables",
+    "blocs": [
+      "minecraft:enchanting_table"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-12/16",
+    "variantes": "aucune",
+    "piege": "bloc bas de 0,75 bloc : un joueur doit monter dessus, et le livre au-dessus ne compte pas en collision",
+    "fait": false
+  },
+  {
+    "id": "enclume",
+    "famille": "Enclumes",
+    "blocs": [
+      "minecraft:anvil",
+      "minecraft:chipped_anvil",
+      "minecraft:damaged_anvil"
+    ],
+    "forme": "trois étages : socle 0-4/16 (x,z 2-14/16), colonne 4-10/16 (x,z 3-13/16), plateau 10-16/16 (x 0-16/16, z 2-14/16 selon facing) (approx.)",
+    "variantes": "facing (nord/sud ou est/ouest) ; l'usure ne change pas la forme",
+    "piege": "trois boîtes décalées en x et z : une AABB unique 1x1x1 bloque le joueur au-dessus du socle ; le plateau déborde de la colonne",
+    "fait": true
+  },
+  {
+    "id": "chaudron",
+    "famille": "Chaudrons",
+    "blocs": [
+      "minecraft:cauldron",
+      "minecraft:water_cauldron",
+      "minecraft:lava_cauldron"
+    ],
+    "forme": "creux : parois de 2/16 d'épaisseur sur les quatre côtés, hauteur 0-16/16 (approx.), fond 0-4/16 (approx.)",
+    "variantes": "level=1 à 3 pour l'eau (pas de changement de collision)",
+    "piege": "un chaudron est creux : il faut des boîtes de paroi, sinon le joueur est éjecté ou bloqué dans le vide de l'intérieur",
+    "fait": false
+  },
+  {
+    "id": "entonnoir",
+    "famille": "Entonnoirs",
+    "blocs": [
+      "minecraft:hopper"
+    ],
+    "forme": "bol creux : parois de 2/16, haut 10-16/16 pleine largeur 16/16 ; col central 4/16 (x,z 6-10/16) hauteur 0-10/16 (approx.)",
+    "variantes": "facing=down ou sur le côté ; enabled=true/false ; l'état ne change pas la collision",
+    "piege": "forme creuse en entonnoir : le joueur peut tomber dans le bol ; le col central étroit (4/16) est une boîte à part",
+    "fait": false
+  },
+  {
+    "id": "lutrin",
+    "famille": "Lutrins",
+    "blocs": [
+      "minecraft:lectern"
+    ],
+    "forme": "socle 0-2/16 pleine largeur, support central 2-12/16 (x,z 4-12/16 approx.), pupitre incliné 12-15/16 (approx., plusieurs boîtes)",
+    "variantes": "facing ; has_book=true/false (pas d'effet sur la collision)",
+    "piege": "pupitre incliné : la surface est une rampe, pas une face horizontale ; une boîte plate la surestime",
+    "fait": false
+  },
+  {
+    "id": "tailleur_de_pierre",
+    "famille": "Établis",
+    "blocs": [
+      "minecraft:stonecutter"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-9/16",
+    "variantes": "facing (4 directions)",
+    "piege": "9/16 : à peine plus bas que la marche, donc franchissable à pied avec un saut léger",
+    "fait": true
+  },
+  {
+    "id": "meule",
+    "famille": "Établis",
+    "blocs": [
+      "minecraft:grindstone"
+    ],
+    "forme": "pied central 4-12/16 (approx.) et plateau/meule en hauteur 0-14/16 (approx.), plusieurs boîtes selon face",
+    "variantes": "face=floor/wall/ceiling ; facing",
+    "piege": "forme dépendante de la face de fixation : sur mur ou plafond la boîte est tournée à 90 ou 180 degrés",
+    "fait": true
+  },
+  {
+    "id": "support_alchimie",
+    "famille": "Établis",
+    "blocs": [
+      "minecraft:brewing_stand"
+    ],
+    "forme": "tige centrale 7-9/16 (x,z) de haut 0-14/16 (approx.) et socle 0-2/16 (approx.)",
+    "variantes": "has_bottle_0 à 2 (pas d'effet sur la collision)",
+    "piege": "tige fine : au centre, une boîte petite ; le joueur ne doit pas être bloqué contre une colonne qui n'a pas la largeur du bloc",
+    "fait": true
+  },
+  {
+    "id": "daylight_detector",
+    "famille": "Capteurs",
+    "blocs": [
+      "minecraft:daylight_detector"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-6/16",
+    "variantes": "inverted=true/false (pas d'effet sur la collision)",
+    "piege": "bas (6/16) : franchissable sans problème, mais la face supérieure n'est pas au niveau de la marche normale",
+    "fait": true
+  },
+  {
+    "id": "plaque_de_pression",
+    "famille": "Plaques de pression",
+    "blocs": [
+      "minecraft:oak_pressure_plate",
+      "minecraft:stone_pressure_plate",
+      "minecraft:light_weighted_pressure_plate"
+    ],
+    "forme": "pas de collision (forme vide) ; la plaque sert de déclencheur uniquement",
+    "variantes": "powered=true/false",
+    "piege": "non solide : le joueur marche à travers la plaque sans être soutenu, donc la plaque ne doit pas servir de sol",
+    "fait": true
+  },
+  {
+    "id": "bouton",
+    "famille": "Boutons",
+    "blocs": [
+      "minecraft:stone_button",
+      "minecraft:oak_button"
+    ],
+    "forme": "pas de collision (forme vide) ; la boîte de sélection (2/16 à 3/16 d'épaisseur) sert uniquement à l'interaction",
+    "variantes": "face=floor/wall/ceiling ; facing ; powered=true/false",
+    "piege": "une boîte de sélection n'est pas une collision : le joueur passe à travers le bouton",
+    "fait": true
+  },
+  {
+    "id": "torche",
+    "famille": "Torches",
+    "blocs": [
+      "minecraft:torch",
+      "minecraft:wall_torch",
+      "minecraft:soul_torch",
+      "minecraft:redstone_torch"
+    ],
+    "forme": "pas de collision (forme vide)",
+    "variantes": "wall_torch : facing (4 directions) ; torche au sol : aucune",
+    "piege": "non solide : elle ne doit pas être prise pour un support, et une torche murale ne fait pas de collision avec le mur",
+    "fait": true
+  },
+  {
+    "id": "levier",
+    "famille": "Leviers",
+    "blocs": [
+      "minecraft:lever"
+    ],
+    "forme": "pas de collision (forme vide) ; boîte de sélection pour l'interaction seulement",
+    "variantes": "face=floor/wall/ceiling ; facing ; powered=true/false",
+    "piege": "la boîte de sélection est plus grande que la collision, donc le joueur passe à travers le levier",
+    "fait": true
+  },
+  {
+    "id": "fil_redstone",
+    "famille": "Redstone",
+    "blocs": [
+      "minecraft:redstone_wire"
+    ],
+    "forme": "pas de collision (forme vide)",
+    "variantes": "north, east, south, west (none, side, up) ; power=0 à 15",
+    "piege": "non solide : le joueur marche dessus sans être soutenu, il ne sert pas de sol ; la forme visuelle ne compte pas",
+    "fait": true
+  },
+  {
+    "id": "rails",
+    "famille": "Rails",
+    "blocs": [
+      "minecraft:rail",
+      "minecraft:powered_rail",
+      "minecraft:activator_rail",
+      "minecraft:detector_rail"
+    ],
+    "forme": "pas de collision (forme vide)",
+    "variantes": "shape=north_south, east_west, ascending_* (pente) ; powered=true/false",
+    "piege": "non solide ; les rails en pente ne sont pas des marches, le joueur ne monte pas dessus",
+    "fait": true
+  },
+  {
+    "id": "echelle",
+    "famille": "Échelles",
+    "blocs": [
+      "minecraft:ladder"
+    ],
+    "forme": "panneau de 3/16 d'épaisseur collé à la face indiquée par facing, hauteur 0-16/16",
+    "variantes": "facing (nord, est, sud, ouest) ; waterlogged",
+    "piege": "fine et grimpable : le joueur doit pouvoir monter sans sauter ; sur un navire en mouvement le panneau doit être sur la bonne face",
+    "fait": false
+  },
+  {
+    "id": "lianes",
+    "famille": "Lianes",
+    "blocs": [
+      "minecraft:vine"
+    ],
+    "forme": "pas de collision (forme vide) ; fine boîte de 1/16 contre la face ne bloque pas",
+    "variantes": "north, east, south, west (true/false) selon la face collée",
+    "piege": "grimpable sans collision : le joueur doit être détecté sur la liane sans être bloqué",
+    "fait": true
+  },
+  {
+    "id": "echafaudage",
+    "famille": "Échafaudages",
+    "blocs": [
+      "minecraft:scaffolding"
+    ],
+    "forme": "dalle haute fine sur le dessus (approx.), vide quand le joueur est accroupi ; colonnes de 2/16 aux coins ; hauteur de collision dépend du contexte",
+    "variantes": "bottom=true/false ; waterlogged",
+    "piege": "la collision dépend de l'état du joueur (accroupi) et de la position : la forme n'est pas fixe",
+    "fait": false
+  },
+  {
+    "id": "toile",
+    "famille": "Mouvements spéciaux",
+    "blocs": [
+      "minecraft:cobweb"
+    ],
+    "forme": "pas de collision (forme vide) ; effet de ralentissement dans le bloc",
+    "variantes": "aucune",
+    "piege": "le joueur traverse la toile mais est ralenti : la vitesse est réduite par un coefficient, pas par la collision",
+    "fait": false
+  },
+  {
+    "id": "neige_poudreuse",
+    "famille": "Mouvements spéciaux",
+    "blocs": [
+      "minecraft:powder_snow"
+    ],
+    "forme": "cube plein 16/16 en collision, mais le joueur s'y enfonce sauf s'il porte des bottes en cuir",
+    "variantes": "aucune ; les bottes en cuir permettent de marcher dessus",
+    "piege": "collision pleine mais enfoncement : la surface n'est solide que pour les joueurs chaussés en cuir, ce qui casse une hypothèse de sol",
+    "fait": false
+  },
+  {
+    "id": "miel",
+    "famille": "Mouvements spéciaux",
+    "blocs": [
+      "minecraft:honey_block"
+    ],
+    "forme": "boîte x 1-15/16, z 1-15/16, hauteur 0-15/16 (retrait de 1/16 sur les côtés et 1/16 en haut)",
+    "variantes": "aucune",
+    "piege": "retrait sur les côtés : le joueur collé au bloc ne le touche pas ; l'effet collant ralentit le déplacement",
+    "fait": false
+  },
+  {
+    "id": "bloc_de_slime",
+    "famille": "Mouvements spéciaux",
+    "blocs": [
+      "minecraft:slime_block"
+    ],
+    "forme": "cube plein 16/16 en collision",
+    "variantes": "aucune",
+    "piege": "cube plein mais rebond à l'atterrissage : la vitesse verticale est inversée, donc la détection de sol doit gérer un rebond",
+    "fait": false
+  },
+  {
+    "id": "cactus",
+    "famille": "Mouvements spéciaux",
+    "blocs": [
+      "minecraft:cactus"
+    ],
+    "forme": "boîte x 1-15/16, z 1-15/16, hauteur 0-16/16",
+    "variantes": "age=0 à 15 (pas d'effet sur la collision)",
+    "piege": "retrait de 1/16 sur les côtés : le joueur qui tangente le cactus n'est pas en contact, mais il subit des dégâts au contact",
+    "fait": true
+  },
+  {
+    "id": "feu_de_camp",
+    "famille": "Feux",
+    "blocs": [
+      "minecraft:campfire",
+      "minecraft:soul_campfire"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-7/16",
+    "variantes": "facing ; lit=true/false ; signal_fire",
+    "piege": "à 7/16 : franchissable à pied ; le feu ne bloque pas le passage mais inflige des dégâts",
+    "fait": true
+  },
+  {
+    "id": "lanterne",
+    "famille": "Lanternes",
+    "blocs": [
+      "minecraft:lantern",
+      "minecraft:soul_lantern"
+    ],
+    "forme": "corps x,z 5-11/16 hauteur 0-7/16 (approx.) ; version suspendue décalée vers le haut",
+    "variantes": "hanging=true/false",
+    "piege": "la lanterne suspendue ne touche pas le sol : une boîte au sol n'est pas valable pour elle",
+    "fait": true
+  },
+  {
+    "id": "chaine",
+    "famille": "Chaînes",
+    "blocs": [
+      "minecraft:chain"
+    ],
+    "forme": "boîte centrale fine 6-10/16 (approx.) selon l'axe ; pas de collision complète",
+    "variantes": "axis=x, y, z",
+    "piege": "boîte fine sur un axe : sur un navire, l'axe doit tourner avec le bloc",
+    "fait": false
+  },
+  {
+    "id": "tige_de_fin",
+    "famille": "Tiges",
+    "blocs": [
+      "minecraft:end_rod"
+    ],
+    "forme": "tige centrale 4/16 (x,z 6-10/16) pleine hauteur sur l'axe de facing (approx.)",
+    "variantes": "facing (6 directions)",
+    "piege": "tige fine : le joueur peut s'y coincer ou la traverser ; l'axe change avec facing",
+    "fait": false
+  },
+  {
+    "id": "paratonnerre",
+    "famille": "Tiges",
+    "blocs": [
+      "minecraft:lightning_rod"
+    ],
+    "forme": "tige centrale 2/16 (x,z 7-9/16) pleine hauteur 0-16/16",
+    "variantes": "facing (6 directions) ; powered=true/false",
+    "piege": "tige de 2/16 : très mince, une approximation peut la rendre traversable",
+    "fait": false
+  },
+  {
+    "id": "bougies",
+    "famille": "Bougies",
+    "blocs": [
+      "minecraft:candle",
+      "minecraft:white_candle",
+      "minecraft:candle_cake"
+    ],
+    "forme": "boîte centrale 6-10/16 (x,z) hauteur 0-6/16 par bougie (approx.) ; jusqu'à 4 boîtes selon le nombre de bougies",
+    "variantes": "candles=1 à 4 ; lit=true/false",
+    "piege": "boîtes de bougies séparées et petites : chaque bougie est une boîte à part",
+    "fait": true
+  },
+  {
+    "id": "oursin",
+    "famille": "Oursins de mer",
+    "blocs": [
+      "minecraft:sea_pickle"
+    ],
+    "forme": "boîte centrale 6-10/16 hauteur 0-6/16 par oursin (approx.) ; jusqu'à 4 boîtes",
+    "variantes": "pickles=1 à 4 ; waterlogged",
+    "piege": "petite boîte sous l'eau : le joueur ne doit pas les heurter en nageant",
+    "fait": true
+  },
+  {
+    "id": "pot_de_fleurs",
+    "famille": "Pots",
+    "blocs": [
+      "minecraft:flower_pot"
+    ],
+    "forme": "boîte x,z 5-11/16, hauteur 0-6/16",
+    "variantes": "potted=... (plante, pas d'effet sur la collision)",
+    "piege": "petite boîte centrale : le joueur passe à côté sans être bloqué",
+    "fait": true
+  },
+  {
+    "id": "pot_decore",
+    "famille": "Pots",
+    "blocs": [
+      "minecraft:decorated_pot"
+    ],
+    "forme": "boîte pleine 2-14/16 en x,z, hauteur 0-16/16 (approx.)",
+    "variantes": "facing ; cracked=true/false",
+    "piege": "les bords sont en retrait de 2/16 : le joueur peut glisser contre le bord",
+    "fait": true
+  },
+  {
+    "id": "stalactite",
+    "famille": "Concrétions",
+    "blocs": [
+      "minecraft:pointed_dripstone"
+    ],
+    "forme": "colonne centrale dont la largeur varie : pointe 4/16 (approx.), milieu 6/16, base 8/16 (approx.)",
+    "variantes": "thickness=tip, tip_merge, frustum, middle, base ; vertical_direction=up/down",
+    "piege": "section variable selon la hauteur : une seule boîte est fausse ; le joueur passe à travers la pointe mais est bloqué par la base",
+    "fait": false
+  },
+  {
+    "id": "bourgeon_amethyste",
+    "famille": "Améthystes",
+    "blocs": [
+      "minecraft:small_amethyst_bud",
+      "minecraft:medium_amethyst_bud",
+      "minecraft:large_amethyst_bud",
+      "minecraft:amethyst_cluster"
+    ],
+    "forme": "petite boîte centrée (x,z 3-13/16 approx.) de hauteur croissante ; bourgeon petit 0-4/16, moyen 0-6/16, grand 0-8/16, amas 0-10/16 (approx.)",
+    "variantes": "facing (5 directions) ; waterlogged",
+    "piege": "boîte inclinée selon facing : le joueur peut être bloqué par une face en pente",
+    "fait": true
+  },
+  {
+    "id": "bambou",
+    "famille": "Végétaux",
+    "blocs": [
+      "minecraft:bamboo"
+    ],
+    "forme": "boîte fine centrée (x,z 6-10/16 approx.) pleine hauteur 0-16/16",
+    "variantes": "age, leaves=none/small/large, stage (pas d'effet sur la collision)",
+    "piege": "tige fine : une boîte étroite ; le joueur ne bute pas contre les feuilles",
+    "fait": false
+  },
+  {
+    "id": "boite_shulker",
+    "famille": "Boîtes",
+    "blocs": [
+      "minecraft:shulker_box",
+      "minecraft:white_shulker_box"
+    ],
+    "forme": "cube plein 16/16 en collision",
+    "variantes": "facing (6 directions) ; l'ouverture ne change pas la collision",
+    "piege": "cube plein pour la collision mais la boîte peut s'ouvrir ; un joueur ne doit pas être bloqué par une forme visible différente",
+    "fait": true
+  },
+  {
+    "id": "conduit",
+    "famille": "Conduits",
+    "blocs": [
+      "minecraft:conduit"
+    ],
+    "forme": "boîte centrale petite (x,z 5-11/16 approx.) hauteur 0-16/16 (approx.)",
+    "variantes": "waterlogged",
+    "piege": "petite boîte centrale : le joueur passe à côté sans contact",
+    "fait": false
+  },
+  {
+    "id": "cloche",
+    "famille": "Cloches",
+    "blocs": [
+      "minecraft:bell"
+    ],
+    "forme": "corps central 4-12/16 (approx.) hauteur 0-14/16 (approx.) ; support plusieurs boîtes selon face",
+    "variantes": "facing ; attachment=floor/ceiling/single_wall/double_wall ; powered=true/false",
+    "piege": "la forme change avec l'attachement : au plafond ou au mur, les boîtes sont tournées",
+    "fait": false
+  },
+  {
+    "id": "tete_squelette",
+    "famille": "Têtes",
+    "blocs": [
+      "minecraft:skeleton_skull",
+      "minecraft:player_head",
+      "minecraft:zombie_head"
+    ],
+    "forme": "boîte centrée x,z 4-12/16, hauteur 0-8/16 (approx.) ; version murale : boîte fine contre le mur",
+    "variantes": "rotation=0 à 15 (sol) ; facing (mur)",
+    "piege": "une tête posée au sol est petite ; la version murale est une boîte fine contre une face à orienter",
+    "fait": true
+  },
+  {
+    "id": "tete_piston",
+    "famille": "Pistons",
+    "blocs": [
+      "minecraft:piston_head",
+      "minecraft:moving_piston"
+    ],
+    "forme": "plaque de 4/16 d'épaisseur sur la face de facing plus bras central 4/16 (x,z 6-10/16) jusqu'au piston de base",
+    "variantes": "facing ; type=normal/sticky ; short=true/false",
+    "piege": "la boîte se déplace pendant le mouvement : la plaque et le bras sont des boîtes à part, à mettre à jour à chaque tick",
+    "fait": true
+  },
+  {
+    "id": "glace",
+    "famille": "Glace",
+    "blocs": [
+      "minecraft:ice",
+      "minecraft:packed_ice",
+      "minecraft:blue_ice"
+    ],
+    "forme": "cube plein 16/16 en collision, mais friction faible (glissant)",
+    "variantes": "aucune",
+    "piege": "cube plein mais glissant : la friction horizontale est très faible (0,98 ou moins), donc le joueur dérape",
+    "fait": false
+  },
+  {
+    "id": "eau_et_lave",
+    "famille": "Fluides",
+    "blocs": [
+      "minecraft:water",
+      "minecraft:lava"
+    ],
+    "forme": "pas de collision (forme vide) pour le déplacement ; l'eau et la lave appliquent une poussée et une traînée",
+    "variantes": "level=0 à 15 (hauteur du fluide, pas de collision)",
+    "piege": "non solide : le joueur traverse le fluide, ce sont des forces de traînée et de flottabilité qui comptent",
+    "fait": true
+  },
+  {
+    "id": "barriere",
+    "famille": "Blocs spéciaux",
+    "blocs": [
+      "minecraft:barrier"
+    ],
+    "forme": "cube plein 16/16 en collision, invisible",
+    "variantes": "aucune",
+    "piege": "cube plein invisible : le joueur heurte un mur qu'il ne voit pas",
+    "fait": true
+  },
+  {
+    "id": "bloc_lumiere",
+    "famille": "Blocs spéciaux",
+    "blocs": [
+      "minecraft:light"
+    ],
+    "forme": "pas de collision (forme vide) ; la lumière est un bloc invisible non solide",
+    "variantes": "level=0 à 15",
+    "piege": "non solide : le joueur traverse ; ne pas le confondre avec la barrière",
+    "fait": true
+  },
+  {
+    "id": "capteur_sculk",
+    "famille": "Sculk",
+    "blocs": [
+      "minecraft:sculk_sensor",
+      "minecraft:calibrated_sculk_sensor",
+      "minecraft:sculk_shrieker"
+    ],
+    "forme": "boîte pleine 16/16 en x,z, hauteur 0-8/16",
+    "variantes": "power=0 à 15 (pas d'effet sur la collision)",
+    "piege": "bas (8/16) : franchissable à pied, mais la hauteur de marche est atteinte",
+    "fait": true
+  },
+  {
+    "id": "bibliotheque_ciselee",
+    "famille": "Bibliothèques",
+    "blocs": [
+      "minecraft:chiseled_bookshelf"
+    ],
+    "forme": "cube plein 16/16 en collision",
+    "variantes": "facing ; slots occupés (pas d'effet sur la collision)",
+    "piege": "cube plein : aucun piège de collision particulier",
+    "fait": true
+  },
+  {
+    "id": "grille_cuivre",
+    "famille": "Cuivre",
+    "blocs": [
+      "minecraft:copper_grate",
+      "minecraft:exposed_copper_grate"
+    ],
+    "forme": "cube plein 16/16 en collision (approx., à vérifier)",
+    "variantes": "waterlogged",
+    "piege": "grille visuelle mais collision pleine : le joueur ne traverse pas une grille fine",
+    "fait": true
+  },
+  {
+    "id": "crafter",
+    "famille": "Établis",
+    "blocs": [
+      "minecraft:crafter"
+    ],
+    "forme": "cube plein 16/16 en collision",
+    "variantes": "facing ; triggered=true/false",
+    "piege": "cube plein, aucun piège particulier",
+    "fait": true
+  },
+  {
+    "id": "noyau_lourd",
+    "famille": "Blocs spéciaux",
+    "blocs": [
+      "minecraft:heavy_core"
+    ],
+    "forme": "boîte de collision réduite (approx., à vérifier)",
+    "variantes": "aucune",
+    "piege": "forme non cubique : la boîte doit être vérifiée dans le code du jeu avant implémentation",
+    "fait": true
+  },
+  {
+    "id": "coffre_voute",
+    "famille": "Blocs spéciaux",
+    "blocs": [
+      "minecraft:vault"
+    ],
+    "forme": "cube plein 16/16 en collision (approx., à vérifier)",
+    "variantes": "facing ; ominous=true/false ; vault_state",
+    "piege": "cube plein, à confirmer",
+    "fait": true
+  },
+  {
+    "id": "spawner_epreuve",
+    "famille": "Blocs spéciaux",
+    "blocs": [
+      "minecraft:trial_spawner"
+    ],
+    "forme": "cube plein 16/16 en collision (approx., à vérifier)",
+    "variantes": "ominous=true/false ; trial_spawner_state",
+    "piege": "cube plein, à confirmer",
+    "fait": true
+  },
+  {
+    "id": "gateau",
+    "famille": "Gâteaux",
+    "blocs": [
+      "minecraft:cake"
+    ],
+    "forme": "boîte x,z 1-15/16, hauteur 0-8/16 ; en retrait de 1/16 sur les côtés",
+    "variantes": "bites=0 à 6 (la boîte rétrécit avec les parts mangées)",
+    "piege": "la boîte change à chaque part mangée : la collision doit être mise à jour",
+    "fait": true
+  },
+  {
+    "id": "cadre_portail_fin",
+    "famille": "Portail de l'End",
+    "blocs": [
+      "minecraft:end_portal_frame"
+    ],
+    "forme": "socle 0-13/16 pleine largeur ; l'œil (si présent) ajoute une boîte jusqu'à 16/16 (approx.)",
+    "variantes": "facing ; eye=true/false",
+    "piege": "socle plus bas que 1 bloc, œil plus haut : deux boîtes à part",
+    "fait": true
+  },
+  {
+    "id": "nenuphar",
+    "famille": "Végétaux",
+    "blocs": [
+      "minecraft:lily_pad"
+    ],
+    "forme": "boîte x,z 1-15/16, hauteur 0-1,5/16",
+    "variantes": "aucune",
+    "piege": "très plate (1,5/16) : le joueur marche dessus sans marche et la boîte est sous le seuil de collision",
+    "fait": true
+  },
+  {
+    "id": "oeuf_de_tortue",
+    "famille": "Oeufs",
+    "blocs": [
+      "minecraft:turtle_egg"
+    ],
+    "forme": "boîte centrale x,z 3-12/16 hauteur 0-7/16 (approx.) par oeuf",
+    "variantes": "eggs=1 à 4 ; hatch=0 à 2",
+    "piege": "petite boîte par oeuf : les oeufs se déplacent avec l'état et chaque oeuf a sa propre boîte",
+    "fait": true
+  },
+  {
+    "id": "oeuf_du_dragon",
+    "famille": "Oeufs",
+    "blocs": [
+      "minecraft:dragon_egg"
+    ],
+    "forme": "boîte x,z 1-15/16, hauteur 0-16/16",
+    "variantes": "aucune",
+    "piege": "retrait de 1/16 : le joueur contre le bloc peut ne pas le toucher",
+    "fait": true
+  },
+  {
+    "id": "buisson_de_baies",
+    "famille": "Mouvements spéciaux",
+    "blocs": [
+      "minecraft:sweet_berry_bush"
+    ],
+    "forme": "pas de collision solide (forme vide) ; effet de ralentissement et de dégâts au contact",
+    "variantes": "age=0 à 3",
+    "piege": "le joueur le traverse mais est ralenti et blessé : le ralentissement est un coefficient, pas une collision",
+    "fait": false
+  }
+]

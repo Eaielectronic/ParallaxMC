@@ -1,0 +1,12 @@
+[package]
+name = "parallaxmc-vertex"
+version = "0.1.0"
+edition = "2024"
+description = "ParallaxMC Vertex: player collisions on moving structures (lattice boxes, carry, push, guard)"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+rapier3d = { workspace = true }
+parallaxmc-engine = { workspace = true }

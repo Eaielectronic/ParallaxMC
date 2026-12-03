@@ -1,0 +1,15 @@
+[package]
+name = "rphys"
+version = "0.1.0"
+edition = "2024"
+description = "Native library of ParallaxMC.jar and ParallaxMC-Vertex.jar: the engine with player collisions"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+parallaxmc-engine = { workspace = true }
+parallaxmc-vertex = { workspace = true }
+
+[dev-dependencies]
+rapier3d = { workspace = true }

@@ -1,0 +1,352 @@
+package com.parallaxmc.vertex.deck;
+
+import com.parallaxmc.engine.Engine;
+import com.parallaxmc.engine.Structure;
+import com.parallaxmc.engine.diag.DiagLog;
+import com.parallaxmc.engine.physics.SimWorld;
+import com.parallaxmc.vertex.Rider;
+import com.parallaxmc.vertex.Seats;
+import com.parallaxmc.vertex.VertexModule;
+import com.parallaxmc.vertex.nms.DeckSync;
+import com.parallaxmc.vertex.nms.ShipSpace;
+import com.parallaxmc.vertex.nms.View;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Input;
+import org.bukkit.Location;
+import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.entity.Player;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+public final class Deck {
+    public enum Mode {
+        OFF, AUTO, AUTOMID, ALWAYS;
+
+        public static Mode parse(String s, Mode def) {
+            if (s == null) {
+                return def;
+            }
+            return switch (s.toLowerCase(Locale.ROOT)) {
+                case "non", "false", "off", "jamais", "never" -> OFF;
+                case "besoin", "auto", "needed", "necessaire", "nécessaire" -> AUTO;
+                case "automid", "mid", "bouge", "moving" -> AUTOMID;
+                case "toujours", "always", "true", "on", "oui" -> ALWAYS;
+                default -> def;
+            };
+        }
+
+        public String label() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    private static final float GRAVITY = 0.08f;
+    private static final float UPRIGHT = (float) Math.cos(Math.toRadians(45));
+    private final Engine e;
+    private final ShipSpace space = new ShipSpace();
+    private final Walker.Controls controls = new Walker.Controls();
+    private final Map<UUID, Mode> personal = new HashMap<>();
+    public Mode mode = Mode.AUTO;
+    public double roughSpin = 0.3;
+    public double roughSpeed = 4.0;
+    public double midSpin = 0.06;
+    public double midSpeed = 0.6;
+    public int calmTicks = 30;
+    public boolean turnView = true;
+    public int boarded;
+    public int left;
+
+    public Deck(Engine e) {
+        this.e = e;
+    }
+
+    public void load(FileConfiguration c) {
+        mode = Mode.parse(c.getString("players.deck", "auto"), Mode.AUTO);
+        roughSpin = c.getDouble("players.deck-spin", roughSpin);
+        roughSpeed = c.getDouble("players.deck-speed", roughSpeed);
+        midSpin = c.getDouble("players.deck-mid-spin", midSpin);
+        midSpeed = c.getDouble("players.deck-mid-speed", midSpeed);
+        calmTicks = c.getInt("players.deck-calm-ticks", calmTicks);
+        turnView = c.getBoolean("players.deck-turn-view", turnView);
+    }
+
+    public Mode modeOf(Player p) {
+        return personal.getOrDefault(p.getUniqueId(), mode);
+    }
+
+    public void setPersonal(Player p, Mode m) {
+        if (m == null) {
+            personal.remove(p.getUniqueId());
+        } else {
+            personal.put(p.getUniqueId(), m);
+        }
+    }
+
+    private Seats seats() {
+        return VertexModule.of(e).seats;
+    }
+
+    private static float upY(Structure s) {
+        return s.quat().transform(new Vector3f(0, 1, 0)).y;
+    }
+
+    private static final class Motion {
+        double px, py, pz;
+        final Quaternionf q = new Quaternionf();
+        int tick = Integer.MIN_VALUE;
+        double lin;
+        double ang;
+    }
+
+    private final Map<Integer, Motion> motion = new HashMap<>();
+
+    private Motion motion(Structure s) {
+        Motion m = motion.computeIfAbsent(s.id, k -> new Motion());
+        int now = s.world.tick;
+        if (m.tick == now) {
+            return m;
+        }
+        Quaternionf q = s.quat();
+        if (m.tick != Integer.MIN_VALUE && now > m.tick) {
+            double dt = (now - m.tick) / 20.0;
+            double lin = Math.sqrt((s.px - m.px) * (s.px - m.px) + (s.py - m.py) * (s.py - m.py) + (s.pz - m.pz) * (s.pz - m.pz)) / dt;
+            Quaternionf d = new Quaternionf(m.q).conjugate().mul(q);
+            double ang = 2 * Math.acos(Math.min(1.0, Math.abs(d.w))) / dt;
+            m.lin = m.lin * 0.6 + lin * 0.4;
+            m.ang = m.ang * 0.6 + ang * 0.4;
+        }
+        m.px = s.px;
+        m.py = s.py;
+        m.pz = s.pz;
+        m.q.set(q);
+        m.tick = now;
+        return m;
+    }
+
+    private double linSpeed(Structure s) {
+        return Math.max(Math.sqrt(s.lx * s.lx + s.ly * s.ly + s.lz * s.lz), motion(s).lin);
+    }
+
+    private double angSpeed(Structure s) {
+        return Math.max(Math.sqrt(s.ax * s.ax + s.ay * s.ay + s.az * s.az), motion(s).ang);
+    }
+
+    public boolean rough(Structure s, Mode m) {
+        boolean mid = m == Mode.AUTOMID;
+        return angSpeed(s) > (mid ? midSpin : roughSpin) || linSpeed(s) > (mid ? midSpeed : roughSpeed);
+    }
+
+    public boolean calm(Structure s, Mode m) {
+        boolean mid = m == Mode.AUTOMID;
+        return angSpeed(s) < (mid ? midSpin : roughSpin) * 0.4 && linSpeed(s) < (mid ? midSpeed : roughSpeed) * 0.3;
+    }
+
+    private boolean able(Player p) {
+        return !VertexModule.of(e).bunks.sleeping(p.getUniqueId()) && p.getGameMode() != GameMode.SPECTATOR && !p.isFlying() && !p.isGliding() && !p.isInsideVehicle() && !p.isSleeping() && !p.isDead() && !p.isSwimming();
+    }
+
+    public void tick(SimWorld sw) {
+        VertexModule vis = VertexModule.of(e);
+        if (sw.tick % 200 == 0) {
+            motion.keySet().retainAll(sw.bodies.keySet());
+        }
+        for (Seats.Seat t : seats().byPlayer.values()) {
+            if (t.s.world == sw) {
+                motion(t.s);
+            }
+        }
+        for (Player p : sw.world.getPlayers()) {
+            Rider v = vis.peek(p);
+            if (v != null && v.carrier >= 0) {
+                Structure c = sw.bodies.get(v.carrier);
+                if (c != null) {
+                    motion(c);
+                }
+            }
+        }
+        for (Player p : sw.world.getPlayers()) {
+            Seats.Seat t = seats().of(p);
+            Mode m = modeOf(p);
+            if (t != null) {
+                if (t.w != null && !t.manual && t.s.world == sw) {
+                    if (m == Mode.OFF || t.s.solid) {
+                        leave(p, t);
+                    } else if (m == Mode.AUTO || m == Mode.AUTOMID) {
+                        t.calm = calm(t.s, m) && t.w.onGround ? t.calm + 1 : 0;
+                        if (t.calm >= calmTicks) {
+                            leave(p, t);
+                        }
+                    }
+                }
+                continue;
+            }
+            if (m == Mode.OFF || !able(p)) {
+                continue;
+            }
+            Rider v = vis.peek(p);
+            Structure s = v != null && v.carrying && v.carrier >= 0 ? sw.bodies.get(v.carrier) : null;
+            if (s == null || !eligible(s, m)) {
+                s = over(sw, p, m);
+            }
+            if (s != null && eligible(s, m) && seats().embark(p, s, false)) {
+                boarded++;
+            }
+        }
+    }
+
+    private boolean eligible(Structure s, Mode m) {
+        if (!s.hasInfo || s.solid || s.n == 0) {
+            return false;
+        }
+        if (s.kind == Structure.FIXED) {
+            return m == Mode.ALWAYS;
+        }
+        return m == Mode.ALWAYS || rough(s, m);
+    }
+
+    private Structure over(SimWorld sw, Player p, Mode m) {
+        Location l = p.getLocation();
+        if (p.getVelocity().getY() > 0.1) {
+            return null;
+        }
+        for (Structure s : sw.bodies.values()) {
+            double dx = l.getX() - s.px, dy = l.getY() - s.py, dz = l.getZ() - s.pz, r = s.radius + 2;
+            if (dx * dx + dy * dy + dz * dz > r * r || !eligible(s, m)) {
+                continue;
+            }
+            Vector3f lf = new Quaternionf(s.quat()).conjugate().transform(new Vector3f((float) (l.getX() - s.px), (float) (l.getY() - s.py), (float) (l.getZ() - s.pz))).add(s.comX, s.comY, s.comZ);
+            Walker probe = new Walker(lf.x, lf.y, lf.z);
+            double[] b = probe.box(lf.x, lf.y + 0.05, lf.z);
+            ShipSpace sp = space.bind(s);
+            sp.world = false;
+            boolean clear = sp.free(b);
+            double d = sp.collide(1, b, -0.65);
+            sp.world = true;
+            if (!clear) {
+                continue;
+            }
+            if (d > -0.65 + 1e-6) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private void velocityAt(Structure s, double[] world, double[] out) {
+        Vector3f arm = new Vector3f((float) (world[0] - s.px), (float) (world[1] - s.py), (float) (world[2] - s.pz));
+        Vector3f spin = new Vector3f(s.ax, s.ay, s.az).cross(arm);
+        out[0] = (s.lx + spin.x) / 20.0;
+        out[1] = (s.ly + spin.y) / 20.0;
+        out[2] = (s.lz + spin.z) / 20.0;
+    }
+
+    public void leave(Player p, Seats.Seat t) {
+        Walker w = t.w;
+        Structure s = t.s;
+        DiagLog.line("DECK out tick=%d p=%s id=%d local=(%.3f,%.3f,%.3f)", s.world.tick, p.getName(), s.id, w.x, w.y, w.z);
+        double[] at = new double[3];
+        s.worldOfLocalGrid((float) w.x, (float) w.y + 0.001f, (float) w.z, at);
+        double[] sv = new double[3];
+        velocityAt(s, at, sv);
+        Vector3f lv = s.quat().transform(new Vector3f((float) w.vx, (float) w.vy, (float) w.vz));
+        t.ex = (float) w.x;
+        t.ey = (float) w.y + 0.001f;
+        t.ez = (float) w.z;
+        seats().stand(p, false);
+        if (w.onGround && !t.ashore) {
+            Rider r = Rider.peek(e.sessions.get(p));
+            if (r != null) {
+                r.hoverUntil = Bukkit.getCurrentTick() + 12;
+            }
+        }
+        DeckSync.launch(p, sv[0] + lv.x, sv[1] + Math.max(lv.y, 0), sv[2] + lv.z);
+        p.setFallDistance((float) w.fall);
+        if (t.fly) {
+            p.setFlying(true);
+        }
+        left++;
+    }
+
+    public static double heading(Quaternionf q) {
+        Vector3f f = q.transform(new Vector3f(0, 0, 1));
+        if (f.x * f.x + f.z * f.z < 1e-6f) {
+            f = q.transform(new Vector3f(1, 0, 0));
+            return Math.toDegrees(Math.atan2(-f.x, f.z)) - 90;
+        }
+        return Math.toDegrees(Math.atan2(-f.x, f.z));
+    }
+
+    public boolean step(Seats.Seat t, Player p, Input in) {
+        Structure s = t.s;
+        Walker w = t.w;
+        Quaternionf q = s.quat();
+        Quaternionf inv = new Quaternionf(q).conjugate();
+        Location l = p.getLocation();
+        double yr = Math.toRadians(l.getYaw());
+        Vector3f f = inv.transform(new Vector3f((float) -Math.sin(yr), 0f, (float) Math.cos(yr)));
+        double localYaw = Math.atan2(-f.x, f.z);
+        Vector3f g = upY(s) > UPRIGHT ? new Vector3f(0, -GRAVITY, 0) : inv.transform(new Vector3f(0, -GRAVITY, 0));
+        boolean jump = in.isJump() || t.jumpLatch;
+        t.jumpLatch = false;
+        if (jump && !t.jumpHeld) {
+            if (t.age - t.jumpEdge <= 7 && p.getAllowFlight()) {
+                t.jumpHeld = true;
+                t.fly = true;
+                return true;
+            }
+            t.jumpEdge = t.age;
+        }
+        t.jumpHeld = jump;
+        controls.forward = in.isForward();
+        controls.backward = in.isBackward();
+        controls.left = in.isLeft();
+        controls.right = in.isRight();
+        controls.jump = jump;
+        controls.sneak = in.isSneak();
+        controls.sprint = in.isSprint() || p.isSprinting();
+        double landed = w.tick(space.bind(s), controls, localYaw, g.x, g.y, g.z);
+        if (landed > 3 && p.getGameMode() != GameMode.CREATIVE) {
+            p.damage(Math.ceil(landed - 3));
+        }
+        t.lx = (float) w.x;
+        t.ly = (float) w.y;
+        t.lz = (float) w.z;
+        if (DiagLog.on()) {
+            DiagLog.line("WALK tick=%d p=%s id=%d local=(%.3f,%.3f,%.3f) v=(%.3f,%.3f,%.3f) g=%b wall=%b", s.world.tick, p.getName(), s.id, w.x, w.y, w.z, w.vx, w.vy, w.vz, w.onGround, w.hitWall);
+        }
+        if (turnView) {
+            double h = heading(q);
+            if (!Double.isNaN(t.heading)) {
+                double d = h - t.heading;
+                d = ((d + 540) % 360) - 180;
+                if (Math.abs(d) > 0.01 && Math.abs(d) < 45) {
+                    View.turn(p, (float) d);
+                }
+            }
+            t.heading = h;
+        }
+        ShipSpace hull = space.bind(s);
+        hull.world = false;
+        double[] box = w.box(w.x, w.y, w.z);
+        boolean noHull = !w.onGround && w.vy < 0 && hull.collide(1, box, -2.5) <= -2.5 + 1e-6;
+        boolean onWorld = w.onGround && hull.collide(1, box, -0.05) <= -0.05 + 1e-9;
+        hull.world = true;
+        if (noHull || onWorld) {
+            t.ashore = onWorld;
+            DiagLog.line("DECK why tick=%d p=%s %s local=(%.3f,%.3f,%.3f) v=(%.3f,%.3f,%.3f) g=%b", s.world.tick, p.getName(), noHull ? "vide-dessous" : "sol-du-monde", w.x, w.y, w.z, w.vx, w.vy, w.vz, w.onGround);
+            return true;
+        }
+        int[] b = s.bounds(0);
+        boolean below = w.y < b[1] - 3;
+        boolean outside = !w.onGround && (w.x < b[0] - 1.5 || w.x > b[3] + 2.5 || w.z < b[2] - 1.5 || w.z > b[5] + 2.5) && w.y < b[4] + 1;
+        if (below || outside) {
+            DiagLog.line("DECK why tick=%d p=%s %s local=(%.3f,%.3f,%.3f)", s.world.tick, p.getName(), below ? "sous" : "dehors", w.x, w.y, w.z);
+        }
+        return below || outside;
+    }
+}

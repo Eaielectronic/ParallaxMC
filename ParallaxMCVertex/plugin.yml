@@ -1,0 +1,7 @@
+name: ParallaxMC-Vertex
+main: com.parallaxmc.vertex.VertexPlugin
+version: '@VERSION@'
+api-version: '1.21'
+author: Eaielectronic
+description: ParallaxMC Vertex - player collisions on moving structures (lattice boxes, decks, seats, beds)
+depend: [ParallaxMC]

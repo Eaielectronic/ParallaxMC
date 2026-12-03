@@ -1,0 +1,79 @@
+language: en
+language-per-player: true
+render:
+  interpolation: 1
+  view-distance: 64
+  solidify: true
+  batch-error: 0.05
+  stagger: false
+  lod:
+    enabled: true
+    min-displays: 48
+    near: 16
+    mid: 40
+    far: 80
+    behind: true
+    max-ticks: 32
+    sag: 0.004
+carry:
+  mode: velocity
+  rotate-view: false
+  slide: true
+  hold: true
+  steep: true
+  guard: true
+colliders:
+  per-player: 240
+  radius: 15.0
+physics:
+  gravity: -19.62
+  substeps: 1
+  solver-iterations: 8
+  buoyancy: true
+  player-weight: true
+  player-mass: 80
+  water-drag: 900
+lod:
+  fast-radius: 48
+  sim-radius: 128
+terrain:
+  sections-per-tick: 24
+interaction:
+  punch: 2.5
+  thrust: 5.0
+trace:
+  auto: false
+nopush: true
+players:
+  deck: auto
+  deck-spin: 0.3
+  deck-speed: 4.0
+  deck-calm-ticks: 30
+  deck-mid-spin: 0.06
+  deck-mid-speed: 0.6
+  deck-turn-view: true
+menu:
+  key: double-shift
+wind:
+  speed: 4.0
+  direction: 45
+  gusts: 0.35
+  thermals: 6.0
+aero:
+  wing-lift: 6.0
+piston:
+  speed: 4.0
+effects:
+  enabled: true
+  fragile-glass: true
+  lava-burning: true
+  explosions: true
+  debris-ticks: 0
+  debris-max: 16
+  water-currents: true
+  current-speed: 2.5
+cleanup:
+  enabled: true
+  minutes: 10
+  max-blocks: 1
+  debris-max-blocks: 3

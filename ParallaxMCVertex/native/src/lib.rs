@@ -1,0 +1,357 @@
+pub mod lego;
+
+mod boxes;
+mod brace;
+mod carry;
+mod rider;
+mod slope;
+mod support;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, HashSet};
+
+use parallaxmc_engine::fast::FastMap;
+use parallaxmc_engine::layer::Layer;
+use parallaxmc_engine::proto::Reader;
+use parallaxmc_engine::world::World;
+use rapier3d::glamx::{DVec3, IVec3};
+use rapier3d::prelude::{ColliderHandle, RigidBodyHandle};
+
+pub use rider::*;
+
+pub const OUT_CARRY: u8 = 5;
+pub const OUT_BOX: u8 = 6;
+pub const OUT_PUSH: u8 = 7;
+pub const OUT_RIDE: u8 = 13;
+pub const OUT_BOX_SYNC: u8 = 14;
+
+pub(crate) mod prelude {
+    pub use std::collections::HashSet;
+
+    pub use parallaxmc_engine::body::*;
+    pub use parallaxmc_engine::terrain;
+    pub use parallaxmc_engine::world::{REST_TICKS, World};
+    pub use rapier3d::glamx::{DVec3, Quat, Vec3};
+    pub use rapier3d::prelude::*;
+
+    pub use crate::rider::*;
+    pub use crate::{OUT_BOX, OUT_BOX_SYNC, OUT_CARRY, OUT_PUSH, OUT_RIDE, Vertex};
+}
+
+pub struct Settings {
+    pub box_lag: bool,
+    pub slide: bool,
+    pub guard: bool,
+    pub hold: bool,
+    pub steep: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { box_lag: true, slide: true, guard: true, hold: true, steep: true }
+    }
+}
+
+pub struct Vertex {
+    pub cfg: Settings,
+    pub players: FastMap<i32, Player>,
+    pub shapes: lego::Table,
+    pub shells: FastMap<i32, lego::Shell>,
+    pub lego_us: u32,
+    pub boxes_us: u32,
+}
+
+impl Default for Vertex {
+    fn default() -> Self {
+        Self { cfg: Settings::default(), players: Default::default(), shapes: lego::Table::new(), shells: Default::default(), lego_us: 0, boxes_us: 0 }
+    }
+}
+
+impl Vertex {
+    fn update(&mut self, world: &mut World, pid: i32, pos: DVec3, on_ground: bool, flags: u8) {
+        let tick = world.tick;
+        let slots = world.cfg.slot_count;
+        let p = self.players.entry(pid).or_insert_with(|| Player {
+            pos,
+            on_ground,
+            flags,
+            seen: tick,
+            carrier: -1,
+            air_ticks: 0,
+            local: rapier3d::glamx::Vec3::ZERO,
+            airborne: false,
+            arrive: ARRIVE_MAX,
+            lift: 0.0,
+            landed: false,
+            boxes: lego::player::Slots::new(slots),
+            box_ack: false,
+            proxy: None,
+            d: DVec3::ZERO,
+            supported: false,
+            vel: DVec3::ZERO,
+            box_cache: None,
+            vel_s: DVec3::ZERO,
+            last_rise: (0.0, 99),
+            lego: HashMap::new(),
+            ride: lego::ride::Ride::default(),
+            carry_now: None,
+            push_now: None,
+            lift_now: None,
+            ramp: 0.0,
+            lag: 1,
+            trail: std::collections::VecDeque::new(),
+            guard: lego::guard::Guard::default(),
+            rescue_now: None,
+            push_last: None,
+            push_mute: 0,
+            push_sent: std::collections::VecDeque::new(),
+            yaw: 0.0,
+            keys: 0,
+            steep_sent: std::collections::VecDeque::new(),
+            brace_now: DVec3::ZERO,
+            steep_now: DVec3::ZERO,
+            u_model: DVec3::ZERO,
+            u_hist: std::collections::VecDeque::new(),
+            calm_ticks: 0,
+            clear: false,
+            blocked: 0,
+            stale: 0,
+            vel_hist: std::collections::VecDeque::new(),
+            drift: 0.0,
+            hold: None,
+            hold_v: DVec3::ZERO,
+        });
+        let v = pos - p.pos;
+        let teleported = DVec3::new(v.x, 0.0, v.z).length() > TELEPORT_JUMP || v.y.abs() > TELEPORT_JUMP;
+        p.vel = if teleported { DVec3::ZERO } else { v };
+        if teleported {
+            p.arrive = ((ARRIVE_SPARE + p.lag / 2) as u32).min(ARRIVE_MAX);
+        }
+        let platform_moving = p.carrier != -1 && p.trail.back().is_some_and(|d| d.length_squared() > 1e-6);
+        p.vel_hist.push_back(p.vel);
+        while p.vel_hist.len() > 16 {
+            p.vel_hist.pop_front();
+        }
+        p.stale = if platform_moving && v.length_squared() < 1e-12 { (p.stale + 1).min(STALE_MAX) } else { 0 };
+        let h = DVec3::new(p.vel.x, 0.0, p.vel.z);
+        let hs = DVec3::new(p.vel_s.x, 0.0, p.vel_s.z);
+        let mut blend = if teleported { DVec3::ZERO } else if h.length_squared() < 1e-10 { hs * 0.6 } else { hs * 0.5 + h * 0.5 };
+        if blend.length() > 0.7 {
+            blend = blend.normalize() * 0.7;
+        }
+        if blend.length_squared() < 1e-8 {
+            blend = DVec3::ZERO;
+        }
+        p.vel_s = DVec3::new(blend.x, p.vel.y, blend.z);
+        p.pos = pos;
+        p.on_ground = on_ground;
+        p.flags = flags & !PF_RESET;
+        if flags & PF_RESET != 0 {
+            p.boxes.resend();
+            p.box_cache = None;
+            p.box_ack = true;
+        }
+        p.seen = tick;
+    }
+
+    fn diag_players(&self, world: &World, rev: &HashMap<(usize, RigidBodyHandle), String>) {
+        let ids: Vec<i32> = world.order.clone();
+        for (pid, p) in self.players.iter() {
+            let foot = p.pos;
+            let proxy = p.proxy.map(|(h, _)| {
+                let rb = &world.lanes[0].bodies[h];
+                let t = world.to_world(rb.translation());
+                let v = rb.linvel();
+                format!("({:.3},{:.3},{:.3}) v=({:.3},{:.3},{:.3}) err={:.3}", t.x, t.y, t.z, v.x, v.y, v.z, t.distance(foot + DVec3::new(0.0, 0.9, 0.0)))
+            });
+            parallaxmc_engine::diag::line(format!("PROXY {} p={} {}", world.tick, pid, proxy.unwrap_or_else(|| "-".to_string())));
+            for id in ids.iter() {
+                let b = &world.bodies[id];
+                if b.tier != 0 {
+                    continue;
+                }
+                let (bp, bq) = world.body_world_pose(b);
+                let dist = foot.distance(bp) - b.radius as f64;
+                if dist > 6.0 {
+                    continue;
+                }
+                let rb = &world.lanes[b.lane].bodies[b.handle];
+                let (lv, av) = (rb.linvel(), rb.angvel());
+                parallaxmc_engine::diag::line(format!(
+                    "BODY {} p={} id={} dist={:.2} pos=({:.6},{:.6},{:.6}) q=({:.7},{:.7},{:.7},{:.7}) lv=({:.5},{:.5},{:.5}) av=({:.5},{:.5},{:.5}) sleep={} fixed={} state={} calm={} tier={} lane={} waiting={} enabled={} mass={:.1} voxels={} contacts={}",
+                    world.tick, pid, id, dist, bp.x, bp.y, bp.z, bq.x, bq.y, bq.z, bq.w, lv.x, lv.y, lv.z, av.x, av.y, av.z, rb.is_sleeping() as u8, rb.is_fixed() as u8, b.sent_state, b.calm, b.tier, b.lane, b.waiting as u8, rb.is_enabled() as u8, rb.mass(), b.voxel_count, world.diag_contacts(*id, rev)
+                ));
+            }
+        }
+    }
+}
+
+impl Layer for Vertex {
+    fn configured(&mut self, world: &mut World) {
+        let reach = world.cfg.box_reach;
+        lego::far::ON.store(reach > lego::far::MIN_REACH, std::sync::atomic::Ordering::Relaxed);
+        lego::far::REACH.store(reach.clamp(0.0, 24.0) as u32, std::sync::atomic::Ordering::Relaxed);
+        for p in self.players.values_mut() {
+            p.boxes.resize(world.cfg.slot_count);
+        }
+    }
+
+    fn command(&mut self, world: &mut World, op: u8, r: &mut Reader) -> Result<bool, String> {
+        match op {
+            40 => {
+                let sid = r.u16()?;
+                let n = r.u8()? as usize;
+                let mut parts = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let mut b = [0u8; 6];
+                    for v in b.iter_mut() {
+                        *v = r.u8()?;
+                    }
+                    parts.push(lego::Part::sixteenths(b));
+                }
+                self.shapes.define(sid, parts);
+            }
+            41 => {
+                let id = r.i32()?;
+                let n = r.u32()? as usize;
+                let mut list = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let v = IVec3::new(r.i16()? as i32, r.i16()? as i32, r.i16()? as i32);
+                    list.push((v, r.u16()?));
+                }
+                if world.bodies.contains_key(&id) {
+                    if let Some(shell) = self.shells.get_mut(&id) {
+                        for (v, sid) in list {
+                            shell.set(&self.shapes, v, sid);
+                        }
+                    }
+                    for p in self.players.values_mut() {
+                        if let Some(l) = p.lego.get_mut(&id) {
+                            l.forget();
+                        }
+                        p.box_cache = None;
+                    }
+                }
+            }
+            42 => {
+                let pid = r.i32()?;
+                let lag = r.u8()? as usize;
+                if let Some(p) = self.players.get_mut(&pid) {
+                    p.lag = lag.clamp(1, 24);
+                }
+            }
+            43 => {
+                let pid = r.i32()?;
+                let yaw = r.f32()?;
+                let keys = r.u8()?;
+                if let Some(p) = self.players.get_mut(&pid) {
+                    p.yaw = yaw;
+                    p.keys = keys;
+                }
+            }
+            44 => self.cfg.slide = r.u8()? != 0,
+            45 => self.cfg.guard = r.u8()? != 0,
+            46 => self.cfg.hold = r.u8()? != 0,
+            47 => self.cfg.steep = r.u8()? != 0,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn player(&mut self, world: &mut World, pid: i32, pos: DVec3, on_ground: bool, flags: u8) {
+        self.update(world, pid, pos, on_ground, flags);
+    }
+
+    fn left(&mut self, world: &mut World, pid: i32) {
+        if let Some(p) = self.players.remove(&pid)
+            && let Some((h, _)) = p.proxy {
+                world.lanes[0].remove_body_with_colliders(h, true);
+            }
+    }
+
+    fn body_added(&mut self, world: &mut World, id: i32) {
+        if let Some(b) = world.bodies.get(&id) {
+            self.shells.insert(id, lego::Shell::from_grid(&b.grid));
+        }
+    }
+
+    fn body_replaced(&mut self, world: &mut World, id: i32) {
+        if let Some(b) = world.bodies.get(&id) {
+            self.shells.insert(id, lego::Shell::from_grid(&b.grid));
+        }
+        for p in self.players.values_mut() {
+            p.box_cache = None;
+            if let Some(l) = p.lego.get_mut(&id) {
+                l.forget();
+            }
+        }
+    }
+
+    fn body_removed(&mut self, _world: &mut World, id: i32) {
+        self.shells.remove(&id);
+        for p in self.players.values_mut() {
+            p.box_cache = None;
+            if p.carrier == id {
+                p.carrier = -1;
+            }
+            p.boxes.forget(id);
+            p.lego.remove(&id);
+        }
+    }
+
+    fn support(&mut self, world: &mut World) {
+        self.detect_support(world);
+    }
+
+    fn loads(&mut self, world: &mut World) {
+        self.apply_forces(world);
+    }
+
+    fn proxies(&mut self, world: &mut World, ignore: &mut HashSet<(ColliderHandle, RigidBodyHandle)>) {
+        self.drive_proxies(world, ignore);
+    }
+
+    fn holds(&self, _world: &World, carried: &mut HashSet<i32>, proxies: &mut HashSet<RigidBodyHandle>) {
+        carried.extend(self.players.values().filter(|p| p.carrier != -1).map(|p| p.carrier));
+        proxies.extend(self.players.values().filter_map(|p| p.proxy.map(|(h, _)| h)));
+    }
+
+    fn react(&mut self, world: &mut World) {
+        world.lap("emit_carry");
+        self.emit_carry(world);
+        world.lap("emit_push");
+        self.emit_push(world);
+        world.lap("emit_brace");
+        self.emit_brace(world);
+        world.lap("emit_steep");
+        self.emit_steep(world);
+        world.lap("emit_calm");
+        self.emit_calm(world);
+        world.lap("emit_boxes");
+        self.emit_boxes(world);
+    }
+
+    fn labels(&self, _world: &World, names: &mut HashMap<(usize, RigidBodyHandle), String>) {
+        for (pid, p) in self.players.iter() {
+            if let Some((h, _)) = p.proxy {
+                names.insert((0, h), format!("P{}", pid));
+            }
+        }
+    }
+
+    fn diag(&self, world: &World, rev: &HashMap<(usize, RigidBodyHandle), String>) {
+        self.diag_players(world, rev);
+    }
+
+    fn settle(&mut self, world: &mut World) {
+        world.lap("guard_players");
+        self.guard_players(world);
+        world.lap("emit_ride");
+        self.emit_ride(world);
+    }
+
+    fn timing(&self) -> String {
+        format!(" boxes_us={} lego_us={}", self.boxes_us, self.lego_us)
+    }
+}

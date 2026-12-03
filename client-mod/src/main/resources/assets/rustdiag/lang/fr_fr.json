@@ -1,0 +1,12 @@
+{
+	"key.rustdiag.flag": "Poser un repère (RustEngine Diag)",
+	"key.rustdiag.render": "Dump des entités affichées (RustEngine Diag)",
+	"key.rustdiag.remote_forward": "Télécommande : avancer (RustEngine)",
+	"key.rustdiag.remote_back": "Télécommande : reculer (RustEngine)",
+	"key.rustdiag.remote_left": "Télécommande : gauche (RustEngine)",
+	"key.rustdiag.remote_right": "Télécommande : droite (RustEngine)",
+	"key.rustdiag.remote_up": "Télécommande : monter (RustEngine)",
+	"key.rustdiag.remote_down": "Télécommande : descendre (RustEngine)",
+	"key.rustdiag.remote_turn_left": "Télécommande : tourner à gauche (RustEngine)",
+	"key.rustdiag.remote_turn_right": "Télécommande : tourner à droite (RustEngine)"
+}

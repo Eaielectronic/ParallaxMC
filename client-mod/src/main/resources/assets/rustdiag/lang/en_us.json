@@ -1,0 +1,12 @@
+{
+	"key.rustdiag.flag": "Place a marker (RustEngine Diag)",
+	"key.rustdiag.render": "Dump displayed entities (RustEngine Diag)",
+	"key.rustdiag.remote_forward": "Remote: forward (RustEngine)",
+	"key.rustdiag.remote_back": "Remote: back (RustEngine)",
+	"key.rustdiag.remote_left": "Remote: left (RustEngine)",
+	"key.rustdiag.remote_right": "Remote: right (RustEngine)",
+	"key.rustdiag.remote_up": "Remote: up (RustEngine)",
+	"key.rustdiag.remote_down": "Remote: down (RustEngine)",
+	"key.rustdiag.remote_turn_left": "Remote: turn left (RustEngine)",
+	"key.rustdiag.remote_turn_right": "Remote: turn right (RustEngine)"
+}

@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "rustdiag",
+	"version": "${version}",
+	"name": "RustEngine Diag",
+	"description": "Journal des collisions et des paquets du client pour RustEngine, envoyé au serveur.",
+	"authors": [
+		"RustEngine"
+	],
+	"license": "CC0-1.0",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.terralith.rustdiag.DiagClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	},
+	"mixins": [
+		"rustdiag.mixins.json"
+	]
+}

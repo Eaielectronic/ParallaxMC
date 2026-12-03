@@ -1,0 +1,38 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - name: Native tests
+        run: cargo test --release --locked
+
+  java:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Architecture, size and comments
+        run: python3 tools/check_arch.py
+      - name: Server classes
+        run: |
+          mkdir -p ci/server natives
+          curl -fsSL -o ci/server/server.jar "https://api.purpurmc.org/v2/purpur/$(tools/version.sh minecraft)/latest/download"
+          cd ci/server && java -Dpaperclip.patchonly=true -jar server.jar
+      - name: Build jars
+        run: SERVER=ci/server NATIVES_DIR="$PWD/natives" SKIP_NATIVE=1 SKIP_CREATE=1 ./build.sh

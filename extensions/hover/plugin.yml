@@ -1,0 +1,6 @@
+name: ParallaxMC-Hover-Example
+main: com.example.hover.HoverPlugin
+version: '1.0.0'
+api-version: '1.21'
+description: Minimal ParallaxMC extension built only on parallaxmc-api
+depend: [ParallaxMC]

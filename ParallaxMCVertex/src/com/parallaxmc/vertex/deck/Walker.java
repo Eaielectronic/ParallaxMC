@@ -1,0 +1,177 @@
+package com.parallaxmc.vertex.deck;
+
+public final class Walker {
+    public static final double HALF_WIDTH = 0.3;
+    public static final double HEIGHT = 1.8;
+    public static final double SNEAK_HEIGHT = 1.5;
+    public static final double STEP = 0.6;
+    private static final double GROUND_FRICTION = 0.546;
+    private static final double AIR_DRAG = 0.91;
+    private static final double EDGE_STEP = 0.05;
+
+    public double x;
+    public double y;
+    public double z;
+    public double vx;
+    public double vy;
+    public double vz;
+    public boolean onGround = true;
+    public boolean sneaking;
+    public boolean hitWall;
+    public double fall;
+    private int jumpDelay;
+
+    public Walker(double x, double y, double z) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+    }
+
+    public double height() {
+        return sneaking ? SNEAK_HEIGHT : HEIGHT;
+    }
+
+    public double[] box(double px, double py, double pz) {
+        return new double[] {px - HALF_WIDTH, py, pz - HALF_WIDTH, px + HALF_WIDTH, py + height(), pz + HALF_WIDTH};
+    }
+
+    private static double[] moved(double[] b, double dx, double dy, double dz) {
+        return new double[] {b[0] + dx, b[1] + dy, b[2] + dz, b[3] + dx, b[4] + dy, b[5] + dz};
+    }
+
+    public double tick(Space sp, Controls in, double yaw, double gx, double gy, double gz) {
+        sneaking = in.sneak;
+        double forward = (in.forward ? 1 : 0) - (in.backward ? 1 : 0);
+        double strafe = (in.left ? 1 : 0) - (in.right ? 1 : 0);
+        if (sneaking) {
+            forward *= 0.3;
+            strafe *= 0.3;
+        }
+        boolean run = in.sprint && forward > 0 && !sneaking;
+        double speed = run ? 0.13 : 0.1;
+        double accel = onGround ? speed * (0.21600002 / (GROUND_FRICTION * GROUND_FRICTION * GROUND_FRICTION)) : (run ? 0.026 : 0.02);
+        double len = forward * forward + strafe * strafe;
+        double sin = Math.sin(yaw);
+        double cos = Math.cos(yaw);
+        if (len > 1e-7) {
+            double n = len > 1 ? Math.sqrt(len) : 1;
+            double ix = strafe / n * accel;
+            double iz = forward / n * accel;
+            vx += ix * cos - iz * sin;
+            vz += iz * cos + ix * sin;
+        }
+        if (jumpDelay > 0) {
+            jumpDelay--;
+        }
+        if (!in.jump) {
+            jumpDelay = 0;
+        } else if (onGround && jumpDelay == 0) {
+            vy = 0.42;
+            if (run) {
+                vx -= sin * 0.2;
+                vz += cos * 0.2;
+            }
+            jumpDelay = 10;
+        }
+        double mx = vx;
+        double mz = vz;
+        if (sneaking && onGround && vy <= 0) {
+            double[] b = box(x, y, z);
+            while (mx != 0 && sp.free(moved(b, mx, -STEP, 0))) {
+                mx = Math.abs(mx) < EDGE_STEP ? 0 : mx - Math.signum(mx) * EDGE_STEP;
+            }
+            while (mz != 0 && sp.free(moved(b, 0, -STEP, mz))) {
+                mz = Math.abs(mz) < EDGE_STEP ? 0 : mz - Math.signum(mz) * EDGE_STEP;
+            }
+            while (mx != 0 && mz != 0 && sp.free(moved(b, mx, -STEP, mz))) {
+                mx = Math.abs(mx) < EDGE_STEP ? 0 : mx - Math.signum(mx) * EDGE_STEP;
+                mz = Math.abs(mz) < EDGE_STEP ? 0 : mz - Math.signum(mz) * EDGE_STEP;
+            }
+        }
+        double my = vy;
+        double[] r = move(sp, mx, my, mz);
+        boolean stopX = Math.abs(r[0] - mx) > 1e-7;
+        boolean stopZ = Math.abs(r[2] - mz) > 1e-7;
+        boolean stopY = Math.abs(r[1] - my) > 1e-7;
+        x += r[0];
+        y += r[1];
+        z += r[2];
+        hitWall = stopX || stopZ;
+        onGround = stopY && my < 0;
+        if (stopX) {
+            vx = 0;
+        }
+        if (stopZ) {
+            vz = 0;
+        }
+        if (stopY) {
+            vy = 0;
+        }
+        double landed = 0;
+        if (onGround) {
+            landed = fall;
+            fall = 0;
+        } else if (r[1] < 0) {
+            fall -= r[1];
+        } else if (r[1] > 0) {
+            fall = 0;
+        }
+        vx += gx;
+        vy += gy;
+        vz += gz;
+        vy *= 0.98;
+        double drag = onGround ? GROUND_FRICTION : AIR_DRAG;
+        vx *= drag;
+        vz *= drag;
+        return landed;
+    }
+
+    private double[] move(Space sp, double dx, double dy, double dz) {
+        double[] b0 = box(x, y, z);
+        double[] r = collideAll(sp, b0, dx, dy, dz);
+        boolean stopH = Math.abs(r[0] - dx) > 1e-7 || Math.abs(r[2] - dz) > 1e-7;
+        boolean falling = Math.abs(r[1] - dy) > 1e-7 && dy < 0;
+        if ((onGround || falling) && stopH) {
+            double[] base = falling ? moved(b0, 0, r[1], 0) : b0;
+            double lift = sp.collide(1, base, STEP);
+            double[] raised = moved(base, 0, lift, 0);
+            double[] h = collideHorizontal(sp, raised, dx, dz);
+            if (h[0] * h[0] + h[1] * h[1] > r[0] * r[0] + r[2] * r[2] + 1e-9) {
+                double[] over = moved(raised, h[0], 0, h[1]);
+                double down = sp.collide(1, over, -lift - 1e-4);
+                double total = (falling ? r[1] : 0) + lift + down;
+                return new double[] {h[0], total, h[1]};
+            }
+        }
+        return r;
+    }
+
+    private static double[] collideHorizontal(Space sp, double[] b, double dx, double dz) {
+        double rx;
+        double rz;
+        if (Math.abs(dx) < Math.abs(dz)) {
+            rz = sp.collide(2, b, dz);
+            rx = sp.collide(0, moved(b, 0, 0, rz), dx);
+        } else {
+            rx = sp.collide(0, b, dx);
+            rz = sp.collide(2, moved(b, rx, 0, 0), dz);
+        }
+        return new double[] {rx, rz};
+    }
+
+    private static double[] collideAll(Space sp, double[] b, double dx, double dy, double dz) {
+        double ry = dy == 0 ? 0 : sp.collide(1, b, dy);
+        double[] h = collideHorizontal(sp, moved(b, 0, ry, 0), dx, dz);
+        return new double[] {h[0], ry, h[1]};
+    }
+
+    public static final class Controls {
+        public boolean forward;
+        public boolean backward;
+        public boolean left;
+        public boolean right;
+        public boolean jump;
+        public boolean sneak;
+        public boolean sprint;
+    }
+}

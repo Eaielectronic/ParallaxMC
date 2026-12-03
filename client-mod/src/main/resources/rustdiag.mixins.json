@@ -1,0 +1,18 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "com.terralith.rustdiag.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"LocalPlayerMixin",
+		"ClientPacketListenerMixin",
+		"MinecraftMixin",
+		"GameRendererMixin",
+		"LevelRendererMixin",
+		"MoveEntityAccess",
+		"KeyboardInputMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

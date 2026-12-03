@@ -1,0 +1,594 @@
+use super::*;
+
+impl World {
+    pub(super) fn tiers_due(&mut self) -> bool {
+        let n = self.order.len();
+        let moved = self.players.len() != self.tier_seen.len() || self.players.iter().any(|(id, p)| self.tier_seen.get(id).is_none_or(|q| q.distance(p.pos) > TIER_MOVE));
+        let due = moved || n != self.tier_count || self.tick.wrapping_sub(self.tier_tick) >= TIER_EVERY || self.tier_force;
+        if due {
+            self.tier_seen = self.players.iter().map(|(id, p)| (*id, p.pos)).collect();
+            self.tier_count = n;
+            self.tier_tick = self.tick;
+            self.tier_force = false;
+        }
+        due
+    }
+
+    pub(super) fn update_tiers(&mut self) {
+        let fast = self.cfg.fast_radius;
+        let sim = self.cfg.sim_radius;
+        let n = self.order.len();
+        let q0 = self.sampling().then(Instant::now);
+        let mut tiers: Vec<u8> = Vec::with_capacity(n);
+        for i in 0..n {
+            let id = self.order[i];
+            let b = &self.bodies[&id];
+            let pos = self.body_world_pose(b).0;
+            let mut best = f64::MAX;
+            for p in self.players.values() {
+                best = best.min(p.pos.distance(pos));
+            }
+            let d = (best - b.radius as f64).max(0.0) as f32;
+            let hyst = 8.0;
+            let t = match b.tier {
+                0 => {
+                    if d > fast + hyst {
+                        if d > sim + hyst { 2 } else { 1 }
+                    } else {
+                        0
+                    }
+                }
+                1 => {
+                    if d < fast {
+                        0
+                    } else if d > sim + hyst {
+                        2
+                    } else {
+                        1
+                    }
+                }
+                _ => {
+                    if d < fast {
+                        0
+                    } else if d < sim {
+                        1
+                    } else {
+                        2
+                    }
+                }
+            };
+            tiers.push(t);
+        }
+        self.prof_add("tiers.distance", q0);
+        let q0 = self.sampling().then(Instant::now);
+        if n > 1 && tiers.iter().any(|t| *t != tiers[0]) {
+            let mut cache = std::mem::take(&mut self.tier_aabb);
+            let mut boxes: Vec<(DVec3, DVec3, usize)> = (0..n).map(|i| {
+                let id = self.order[i];
+                let b = &self.bodies[&id];
+                let rb = &self.lanes[b.lane].bodies[b.handle];
+                let pose = *rb.position();
+                let (mins, maxs) = match cache.get(&id) {
+                    Some((l, t, r, lo, hi)) if *l == b.lane && *t == pose.translation && *r == pose.rotation => (*lo, *hi),
+                    _ => {
+                        let a = self.lanes[b.lane].colliders[b.collider].compute_aabb();
+                        cache.insert(id, (b.lane, pose.translation, pose.rotation, a.mins, a.maxs));
+                        (a.mins, a.maxs)
+                    }
+                };
+                let m = DVec3::splat(0.5 + rb.linvel().length() as f64 * TIER_LEAD);
+                (self.to_world(mins) - m, self.to_world(maxs) + m, i)
+            }).collect();
+            if cache.len() > n * 2 {
+                cache.retain(|k, _| self.bodies.contains_key(k));
+            }
+            self.tier_aabb = cache;
+            self.prof_add("tiers.boites", q0);
+            boxes.sort_unstable_by(|a, b| a.0.x.partial_cmp(&b.0.x).unwrap_or(std::cmp::Ordering::Equal));
+            let mut root: Vec<usize> = (0..n).collect();
+            fn find(root: &mut [usize], mut x: usize) -> usize {
+                while root[x] != x {
+                    root[x] = root[root[x]];
+                    x = root[x];
+                }
+                x
+            }
+            for i in 0..n {
+                let (amin, amax, ai) = boxes[i];
+                for j in i + 1..n {
+                    let (bmin, bmax, bi) = boxes[j];
+                    if bmin.x > amax.x {
+                        break;
+                    }
+                    if bmin.y > amax.y || bmax.y < amin.y || bmin.z > amax.z || bmax.z < amin.z {
+                        continue;
+                    }
+                    let (ra, rb) = (find(&mut root, ai), find(&mut root, bi));
+                    if ra != rb {
+                        root[ra] = rb;
+                    }
+                }
+            }
+            let mut low = vec![u8::MAX; n];
+            for i in 0..n {
+                let r = find(&mut root, i);
+                low[r] = low[r].min(tiers[i]);
+            }
+            for i in 0..n {
+                let r = find(&mut root, i);
+                tiers[i] = low[r];
+            }
+        }
+        self.prof_add("tiers.balayage", q0);
+        let q0 = self.sampling().then(Instant::now);
+        if !self.joints.is_empty() {
+            let index: HashMap<i32, usize> = (0..n).map(|i| (self.order[i], i)).collect();
+            for j in self.joints.values() {
+                for id in [j.a, j.b] {
+                    if let Some(&i) = index.get(&id)
+                        && tiers[i] == 1 {
+                            tiers[i] = 0;
+                        }
+                }
+            }
+            for _ in 0..8 {
+                let mut changed = false;
+                for j in self.joints.values() {
+                    let (Some(&ia), Some(&ib)) = (index.get(&j.a), index.get(&j.b)) else { continue };
+                    let t = tiers[ia].min(tiers[ib]);
+                    if tiers[ia] != t || tiers[ib] != t {
+                        tiers[ia] = t;
+                        tiers[ib] = t;
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+        }
+        self.prof_add("tiers.liaisons", q0);
+        let q0 = self.sampling().then(Instant::now);
+        for i in 0..n {
+            let id = self.order[i];
+            let new_tier = tiers[i];
+            let (tier, lane) = {
+                let b = &self.bodies[&id];
+                (b.tier, b.lane)
+            };
+            if new_tier == 2 && tier != 2 {
+                let b = self.bodies.get_mut(&id).unwrap();
+                b.frozen_sleeping = self.lanes[b.lane].bodies[b.handle].is_sleeping() || b.sent_state == STATE_SLEEPING;
+            }
+            let new_lane = if new_tier == 0 { 0 } else { 1 };
+            if new_lane != lane {
+                self.migrate(id, new_lane);
+            }
+            let b = self.bodies.get_mut(&id).unwrap();
+            if new_tier != tier {
+                b.tier = new_tier;
+                let rb = &mut self.lanes[b.lane].bodies[b.handle];
+                if tier == 2 && b.frozen_sleeping {
+                    rb.sleep();
+                }
+            }
+        }
+        self.prof_add("tiers.application", q0);
+    }
+
+    pub(super) fn kinematic_probes(b: &Body) -> Vec<Vec3> {
+        let mut out = Vec::new();
+        let dirs = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z];
+        for y in 0..b.grid.size.y {
+            for z in 0..b.grid.size.z {
+                for x in 0..b.grid.size.x {
+                    let c = b.grid.min + IVec3::new(x, y, z);
+                    let cell = b.grid.get(c);
+                    if cell & SOLID == 0 || cell & EXPOSED == 0 {
+                        continue;
+                    }
+                    for d in dirs.iter() {
+                        if b.grid.get(c + *d) & SOLID == 0 {
+                            out.push(c.as_vec3() + Vec3::splat(0.5) + d.as_vec3() * 0.45 - b.proto.com);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub(super) fn blocked_points(&self, id: i32, pos: DVec3, rot: Quat, others: &[(i32, DVec3, Quat)]) -> usize {
+        let b = &self.bodies[&id];
+        let mut n = 0;
+        for lp in b.probes.iter() {
+            let w = pos + (rot * *lp).as_dvec3();
+            if self.class_at(w) == terrain::SOLID {
+                n += 1;
+                continue;
+            }
+            for (oid, op, oq) in others.iter() {
+                let o = &self.bodies[oid];
+                if w.distance(*op) > o.radius as f64 + 0.5 {
+                    continue;
+                }
+                if o.grid.solid_at(oq.inverse() * (w - *op).as_vec3() + o.proto.com) {
+                    n += 1;
+                    break;
+                }
+            }
+        }
+        n
+    }
+
+    pub(super) fn block_kinematics(&mut self) {
+        let ids: Vec<i32> = self.order.iter().copied().filter(|id| self.bodies[id].want_vel.is_some()).collect();
+        if ids.is_empty() {
+            return;
+        }
+        for id in ids.iter() {
+            if self.bodies[id].probes.is_empty() {
+                let pr = Self::kinematic_probes(&self.bodies[id]);
+                self.bodies.get_mut(id).unwrap().probes = pr;
+            }
+        }
+        let dt = 0.05f32;
+        for id in ids {
+            let (lin, ang) = self.bodies[&id].want_vel.unwrap();
+            let (lane, handle) = (self.bodies[&id].lane, self.bodies[&id].handle);
+            if lin.length_squared() < 1e-12 && ang.length_squared() < 1e-12 {
+                continue;
+            }
+            let (pos, rot) = self.body_world_pose(&self.bodies[&id]);
+            let radius = self.bodies[&id].radius as f64;
+            let reach = (lin.length() * dt) as f64 + 1.0;
+            let mut others: Vec<(i32, DVec3, Quat)> = Vec::new();
+            for oid in self.order.iter() {
+                if *oid == id {
+                    continue;
+                }
+                let o = &self.bodies[oid];
+                let orb = &self.lanes[o.lane].bodies[o.handle];
+                if orb.is_dynamic() {
+                    continue;
+                }
+                let (op, oq) = self.body_world_pose(o);
+                if op.distance(pos) > radius + o.radius as f64 + reach {
+                    continue;
+                }
+                others.push((*oid, op, oq));
+            }
+            let npos = pos + (lin * dt).as_dvec3();
+            let nrot = (Quat::from_scaled_axis(ang * dt) * rot).normalize();
+            let now = self.blocked_points(id, pos, rot, &others);
+            let next = self.blocked_points(id, npos, nrot, &others);
+            let (lo, hi) = self.world_aabb(&self.bodies[&id], reach);
+            let near: Vec<(usize, RigidBodyHandle)> = self.order.iter().filter(|o| **o != id).map(|o| &self.bodies[o]).filter(|o| {
+                let rb = &self.lanes[o.lane].bodies[o.handle];
+                rb.is_dynamic() && rb.is_sleeping() && {
+                    let (a, b) = self.world_aabb(o, 0.0);
+                    a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y && a.z <= hi.z && b.z >= lo.z
+                }
+            }).map(|o| (o.lane, o.handle)).collect();
+            for (l, h) in near {
+                self.lanes[l].bodies[h].wake_up(true);
+            }
+            let step = (lin * dt).as_dvec3();
+            let pinned = self.pins_dynamic(id, pos, step, reach);
+            if pinned && crate::diag::on() {
+                crate::diag::line(format!("KINPIN {} body={} poussée refusée : une structure devant est coincée", self.tick, id));
+            }
+            let rb = &mut self.lanes[lane].bodies[handle];
+            if next > now || pinned {
+                rb.set_linvel(Vec3::ZERO, false);
+                rb.set_angvel(Vec3::ZERO, false);
+                if crate::diag::on() {
+                    let first = self.bodies[&id].probes.iter().map(|lp| npos + (nrot * *lp).as_dvec3()).find(|w| self.class_at(*w) == terrain::SOLID);
+                    crate::diag::line(format!("KINBLOCK {} body={} dedans={} apres={} lin=({:.2},{:.2},{:.2}) ang=({:.2},{:.2},{:.2}) terrain={:?}", self.tick, id, now, next, lin.x, lin.y, lin.z, ang.x, ang.y, ang.z, first.map(|w| (w.x.floor(), w.y.floor(), w.z.floor()))));
+                }
+            } else {
+                rb.set_linvel(lin, true);
+                rb.set_angvel(ang, true);
+            }
+        }
+    }
+
+    pub(super) fn pins_dynamic(&self, id: i32, pos: DVec3, step: DVec3, reach: f64) -> bool {
+        let k = &self.bodies[&id];
+        for oid in self.order.iter() {
+            if *oid == id {
+                continue;
+            }
+            let o = &self.bodies[oid];
+            if !self.lanes[o.lane].bodies[o.handle].is_dynamic() {
+                continue;
+            }
+            let (po, qo) = self.body_world_pose(o);
+            if po.distance(pos) > (k.radius + o.radius) as f64 + reach {
+                continue;
+            }
+            let exact = |b: &Body| {
+                let a = self.lanes[b.lane].colliders[b.collider].compute_aabb();
+                (self.to_world(a.mins), self.to_world(a.maxs))
+            };
+            let (klo, khi) = exact(k);
+            let (olo, ohi) = exact(o);
+            let (olo, ohi) = (olo + DVec3::splat(PIN_SKIN), ohi - DVec3::splat(PIN_SKIN));
+            let (nlo, nhi) = (klo + step, khi + step);
+            let touch = nlo.x < ohi.x && nhi.x > olo.x && nlo.y < ohi.y && nhi.y > olo.y && nlo.z < ohi.z && nhi.z > olo.z;
+            if !touch || step.dot(po - pos) <= 0.0 {
+                continue;
+            }
+            let probes = Self::kinematic_probes(o);
+            let walls: Vec<(&Body, DVec3, Quat)> = self.order.iter().filter(|w| **w != id && **w != *oid).map(|w| &self.bodies[w]).filter(|w| !self.lanes[w.lane].bodies[w.handle].is_dynamic()).map(|w| {
+                let (p, q) = self.body_world_pose(w);
+                (w, p, q)
+            }).filter(|(w, p, _)| p.distance(po) < (w.radius + o.radius) as f64 + reach).collect();
+            let stuck = |at: DVec3| probes.iter().filter(|lp| {
+                let p = at + (qo * **lp).as_dvec3();
+                self.class_at(p) == terrain::SOLID || walls.iter().any(|(w, wp, wq)| p.distance(*wp) <= w.radius as f64 + 0.5 && w.grid.solid_at(wq.inverse() * (p - *wp).as_vec3() + w.proto.com))
+            }).count();
+            if stuck(po + step) > stuck(po) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(super) fn deep_overlap(a: &Body, pa: DVec3, qa: Quat, b: &Body, pb: DVec3, qb: Quat, limit: usize) -> usize {
+        let inv = qb.inverse();
+        let mut count = 0;
+        for y in 0..a.grid.size.y {
+            for z in 0..a.grid.size.z {
+                for x in 0..a.grid.size.x {
+                    let c = a.grid.min + IVec3::new(x, y, z);
+                    if a.grid.get(c) & SOLID == 0 {
+                        continue;
+                    }
+                    let w = pa + (qa * (c.as_vec3() + Vec3::splat(0.5) - a.proto.com)).as_dvec3();
+                    if b.grid.solid_at(inv * (w - pb).as_vec3() + b.proto.com) {
+                        count += 1;
+                        if count >= limit {
+                            return count;
+                        }
+                    }
+                }
+            }
+        }
+        count
+    }
+
+    pub(super) fn free_spot(&self, id: i32, pos: DVec3, rot: Quat) -> Option<DVec3> {
+        self.free_spot_with(id, pos, rot, true)
+    }
+
+    pub(super) fn free_spot_with(&self, id: i32, pos: DVec3, rot: Quat, bodies: bool) -> Option<DVec3> {
+        let b = &self.bodies[&id];
+        let linked: HashSet<i32> = self.joints.values().filter(|j| j.a == id || j.b == id).map(|j| if j.a == id { j.b } else { j.a }).collect();
+        let tick = self.tick;
+        let fresh = !bodies;
+        let others: Vec<(&Body, DVec3, Quat)> = self.bodies.values().filter(|o| o.id != id && !linked.contains(&o.id) && !(fresh && o.born == tick)).map(|o| {
+            let (p, q) = self.body_world_pose(o);
+            (o, p, q)
+        }).filter(|(o, p, _)| p.distance(pos) < (o.radius + b.radius) as f64 + 2.0).collect();
+        let probes = Self::kinematic_probes(b);
+        let in_terrain = |at: DVec3| probes.iter().any(|lp| self.class_at(at + (rot * *lp).as_dvec3()) == terrain::SOLID);
+        let clear = |at: DVec3| !in_terrain(at) && others.iter().all(|(o, p, q)| at.distance(*p) >= (o.radius + b.radius) as f64 || Self::deep_overlap(b, at, rot, o, *p, *q, 1) == 0);
+        if clear(pos) {
+            return None;
+        }
+        let up = (rot * Vec3::Y).as_dvec3() * 0.0 + DVec3::Y;
+        for i in 1..=192 {
+            let at = pos + up * (i as f64 * 0.25);
+            if clear(at) {
+                return Some(at + up * 0.05);
+            }
+        }
+        None
+    }
+
+    pub(super) fn separate(&mut self) {
+        if !self.tick.is_multiple_of(10) {
+            return;
+        }
+        let n = self.order.len();
+        let mut boxes: Vec<(DVec3, DVec3, i32)> = Vec::with_capacity(n);
+        for id in self.order.iter() {
+            let b = &self.bodies[id];
+            if b.tier == 2 {
+                continue;
+            }
+            let (a, c) = self.world_aabb(b, 0.0);
+            boxes.push((a, c, *id));
+        }
+        boxes.sort_unstable_by(|a, b| a.0.x.partial_cmp(&b.0.x).unwrap_or(std::cmp::Ordering::Equal));
+        let mut moves: Vec<(i32, DVec3)> = Vec::new();
+        let linked: HashSet<(i32, i32)> = self.joints.values().flat_map(|j| [(j.a, j.b), (j.b, j.a)]).collect();
+        for i in 0..boxes.len() {
+            let (amin, amax, a) = boxes[i];
+            for j in i + 1..boxes.len() {
+                let (bmin, bmax, c) = boxes[j];
+                if bmin.x > amax.x {
+                    break;
+                }
+                if linked.contains(&(a, c)) {
+                    continue;
+                }
+                if bmin.y > amax.y || bmax.y < amin.y || bmin.z > amax.z || bmax.z < amin.z {
+                    continue;
+                }
+                let ba = &self.bodies[&a];
+                let bc = &self.bodies[&c];
+                let ra = &self.lanes[ba.lane].bodies[ba.handle];
+                let rc = &self.lanes[bc.lane].bodies[bc.handle];
+                if (ra.is_sleeping() || !ra.is_dynamic()) && (rc.is_sleeping() || !rc.is_dynamic()) {
+                    continue;
+                }
+                let (mover, other) = match (ra.is_dynamic(), rc.is_dynamic()) {
+                    (false, false) => continue,
+                    (true, false) => (ba, bc),
+                    (false, true) => (bc, ba),
+                    _ => if ra.mass() <= rc.mass() { (ba, bc) } else { (bc, ba) },
+                };
+                if moves.iter().any(|m| m.0 == mover.id) {
+                    continue;
+                }
+                let (pm, qm) = self.body_world_pose(mover);
+                let (po, qo) = self.body_world_pose(other);
+                if Self::deep_overlap(mover, pm, qm, other, po, qo, 1) == 0 {
+                    continue;
+                }
+                let mut best: Option<DVec3> = None;
+                let mut s = 0.25;
+                while s <= 6.0 && best.is_none() {
+                    for dir in [DVec3::Y, DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z] {
+                        if Self::deep_overlap(mover, pm + dir * s, qm, other, po, qo, 1) == 0 {
+                            best = Some(dir * (s + 0.05));
+                            break;
+                        }
+                    }
+                    s += 0.25;
+                }
+                if let Some(m) = best {
+                    moves.push((mover.id, m));
+                }
+            }
+        }
+        for (id, m) in moves {
+            let b = &self.bodies[&id];
+            let rb = &mut self.lanes[b.lane].bodies[b.handle];
+            let t = rb.translation() + m.as_vec3();
+            rb.set_translation(t, true);
+            rb.set_linvel(Vec3::ZERO, true);
+            rb.set_angvel(rb.angvel() * 0.5, true);
+        }
+    }
+
+    pub(super) fn calm_and_rescue(&mut self, carried: &HashSet<i32>, proxies: &HashSet<RigidBodyHandle>) {
+        let motor: HashSet<i32> = self.joints.values().filter(|j| j.motor_vel.abs() > 1e-4 || j.drive_active()).flat_map(|j| [j.a, j.b]).collect();
+        let mut rescue: Vec<i32> = Vec::new();
+        let mut wake: Vec<i32> = Vec::new();
+        for i in 0..self.order.len() {
+            let id = self.order[i];
+            let b = &self.bodies[&id];
+            if b.tier != 0 || b.waiting {
+                continue;
+            }
+            let rb = &self.lanes[b.lane].bodies[b.handle];
+            if rb.is_dynamic() && rb.is_sleeping() && rb.linvel().length() > 0.05 {
+                wake.push(id);
+            }
+            if !rb.is_dynamic() || rb.is_sleeping() {
+                self.bodies.get_mut(&id).unwrap().calm = 0;
+                continue;
+            }
+            let lin = rb.linvel().length();
+            let ang = rb.angvel().length() * b.radius.max(1.0);
+            let pushed = b.force != Vec3::ZERO || b.torque != Vec3::ZERO;
+            let on_player = {
+                let world = &self.lanes[b.lane];
+                world.narrow_phase.contact_pairs_with(b.collider).any(|pair| {
+                    let other = if pair.collider1 == b.collider { pair.collider2 } else { pair.collider1 };
+                    pair.has_any_active_contact() && world.colliders.get(other).and_then(|c| c.parent()).is_some_and(|h| proxies.contains(&h))
+                })
+            };
+            let quiet = lin < 0.12 && ang < 0.12 && !pushed && !motor.contains(&id) && !carried.contains(&id) && !on_player;
+            let calm = if quiet { b.calm.saturating_add(1) } else { 0 };
+            if (self.tick + id as u32).is_multiple_of(40) && b.voxel_count < 4096 {
+                let (pos, rot) = self.body_world_pose(b);
+                let probes = Self::kinematic_probes(b);
+                if !probes.is_empty() {
+                    let inside = probes.iter().filter(|lp| self.class_at(pos + (rot * **lp).as_dvec3()) == terrain::SOLID).count();
+                    if inside * 3 > probes.len() {
+                        rescue.push(id);
+                    }
+                }
+            }
+            let b = self.bodies.get_mut(&id).unwrap();
+            b.calm = calm;
+            if calm >= 30 {
+                b.calm = 0;
+                if crate::diag::on() {
+                    let rb = &self.lanes[b.lane].bodies[b.handle];
+                    let t = rb.translation();
+                    crate::diag::line(format!("SLEEP {} id={} calm=30 pos=({:.4},{:.4},{:.4}) lv=({:.5},{:.5},{:.5}) lane={}", self.tick, id, t.x, t.y, t.z, rb.linvel().x, rb.linvel().y, rb.linvel().z, b.lane));
+                }
+                self.lanes[b.lane].bodies[b.handle].sleep();
+            }
+        }
+        for id in wake {
+            let b = &self.bodies[&id];
+            if crate::diag::on() {
+                let rb = &self.lanes[b.lane].bodies[b.handle];
+                crate::diag::line(format!("WAKEFIX {} id={} dort mais accélère : lv=({:.3},{:.3},{:.3})", self.tick, id, rb.linvel().x, rb.linvel().y, rb.linvel().z));
+            }
+            self.lanes[b.lane].bodies[b.handle].wake_up(true);
+        }
+        for id in rescue {
+            let (pos, rot) = self.body_world_pose(&self.bodies[&id]);
+            if let Some(at) = self.free_spot(id, pos, rot) {
+                if crate::diag::on() {
+                    crate::diag::line(format!("RESCUEBODY {} id={} de=({:.3},{:.3},{:.3}) vers=({:.3},{:.3},{:.3})", self.tick, id, pos.x, pos.y, pos.z, at.x, at.y, at.z));
+                }
+                self.rebuild_at(id, at, rot);
+            }
+        }
+    }
+
+    pub(super) fn update_rest(&mut self) {
+        let tick = self.tick;
+        let ids = self.order.clone();
+        for id in ids {
+            let b = &self.bodies[&id];
+            if b.tier == 2 && b.rest >= REST_TICKS {
+                continue;
+            }
+            let (pos, rot) = self.body_world_pose(b);
+            let b = self.bodies.get_mut(&id).unwrap();
+            let radius = b.radius as f64;
+            let angle = |a: Quat, c: Quat| 2.0 * (a.dot(c).abs().min(1.0) as f64).acos() * radius;
+            if b.rest >= REST_TICKS {
+                if pos.distance(b.rest_pos) > REST_BAND || angle(rot, b.rest_rot) > REST_BAND {
+                    b.left_rest = tick;
+                    b.rest = 0;
+                    b.rest_pos = pos;
+                    b.rest_rot = rot;
+                } else {
+                    b.rest = b.rest.saturating_add(1);
+                }
+            } else if pos.distance(b.prev_pos) > REST_MOVE || angle(rot, b.prev_rot) > REST_MOVE {
+                b.rest = 0;
+                b.rest_pos = pos;
+                b.rest_rot = rot;
+            } else {
+                b.rest += 1;
+                if b.rest == REST_TICKS {
+                    b.rest_pos = pos;
+                    b.rest_rot = rot;
+                }
+            }
+        }
+    }
+
+    pub fn collide_pose(&self, b: &Body) -> (DVec3, Quat) {
+        if b.rest >= REST_TICKS {
+            (b.rest_pos, b.rest_rot)
+        } else {
+            self.body_world_pose(b)
+        }
+    }
+
+    pub(super) fn snapshot_prev(&mut self) {
+        for i in 0..self.order.len() {
+            let id = self.order[i];
+            let b = &self.bodies[&id];
+            if b.tier == 2 && b.rest >= REST_TICKS {
+                continue;
+            }
+            let (p, q) = self.body_world_pose(b);
+            let b = self.bodies.get_mut(&id).unwrap();
+            b.prev_pos = p;
+            b.prev_rot = q;
+        }
+    }
+}

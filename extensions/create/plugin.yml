@@ -1,0 +1,8 @@
+name: ParallaxMC-Create
+main: com.parallaxmc.create.CreatePlugin
+version: '@VERSION@'
+api-version: '1.21'
+author: Eaielectronic
+description: ParallaxMC mechanical extension (shafts, cogs, mechanical piston) - private
+depend: [ParallaxMC]
+softdepend: [ParallaxMC-Render, ParallaxMC-Vertex]

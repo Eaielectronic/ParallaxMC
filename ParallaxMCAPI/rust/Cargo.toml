@@ -1,0 +1,9 @@
+[package]
+name = "parallaxmc"
+version = "1.0.0"
+edition = "2024"
+description = "Native extension API for ParallaxMC: read and drive the physics bodies of the ParallaxMC engine from Rust"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["rlib"]

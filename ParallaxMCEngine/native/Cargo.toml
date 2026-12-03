@@ -1,0 +1,11 @@
+[package]
+name = "parallaxmc-engine"
+version = "0.1.0"
+edition = "2024"
+description = "ParallaxMC physics engine: rigid bodies, joints, terrain and the native command protocol"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+rapier3d = { workspace = true }

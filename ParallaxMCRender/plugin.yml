@@ -1,0 +1,7 @@
+name: ParallaxMC-Render
+main: com.parallaxmc.render.RenderPlugin
+version: '@VERSION@'
+api-version: '1.21'
+author: Eaielectronic
+description: ParallaxMC Render - display entities, effects and tools for moving structures
+depend: [ParallaxMC]

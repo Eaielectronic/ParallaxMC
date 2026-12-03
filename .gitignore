@@ -1,0 +1,16 @@
+/target/
+**/native/target/
+plugin/out/
+plugin/RustEngine.jar
+*.so
+ref/
+test/
+docs-locales/
+__pycache__/
+dist/
+build/out/
+extensions/create/native/target/
+ParallaxMCAPI/rust/target/
+ci/
+
+bench/

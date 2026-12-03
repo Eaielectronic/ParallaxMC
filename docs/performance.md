@@ -1,0 +1,110 @@
+# Performance
+
+A moving structure costs something in three places. The physics step runs natively on a worker thread. The server's main thread handles packets and entity bookkeeping. And the client has to draw and update the display entities. This page explains how the plugin keeps each of those small, and which settings to change.
+
+## Display entities
+
+A structure is drawn with display entities. Two rules keep how many you need down.
+
+First, interior blocks aren't displayed. A block only gets drawn if at least one of its six neighbours isn't a block of the same structure. Blocks that are closed in on every side never go to the clients.
+
+Second, identical plain blocks get merged. Blocks with the same state that aren't rotated get merged into boxes of up to 8 by 8 by 8 blocks, so one display entity can stand for lots of blocks. This only applies to plain block types: concrete and concrete powder, wool, terracotta (not glazed), snow block, quartz block, smooth quartz, smooth sandstone, smooth red sandstone, clay and packed mud. Other blocks keep one display each, and so do rotated blocks.
+
+## Resting structures become real blocks
+
+A structure that has been at rest for more than 30 ticks, has no display model parts, and sits on the block grid (upright, turned by a multiple of 90 degrees, and aligned) gets sent as normal blocks instead of display entities. Clients handle real blocks much more cheaply. When the structure moves again, it goes back to display entities.
+
+`render.solidify` controls this. See [configuration.md](configuration.md#rendering-render).
+
+## Rotation updates
+
+A moving display needs its orientation updated on the client. Instead of one packet per tick, the plugin sends orientation updates ahead of time, with a prediction for the next ticks.
+
+- Batching. The plugin sends a rotation packet every few ticks, and the client extrapolates in between. The gap is the longest one, up to 8 ticks, that keeps the predicted orientation error within `render.batch-error` (default 0.05). A higher value sends fewer packets, with slightly less exact motion. The prediction tolerance setting in the menu changes it.
+- Exact motion near players. Batching is turned off for a structure that moves in a straight line while a player is within its radius plus 6 blocks. So nearby players see exact motion.
+
+## Distance pacing (`render.lod.*`)
+
+Pacing sends the rotation updates of distant structures less often. It applies when `render.lod.enabled` is `true`, and the structure has at least `render.lod.min-displays` display entities.
+
+For a player at distance `d` from a structure, the update interval gets multiplied by a factor:
+
+| Distance | Factor | Setting |
+|---|---|---|
+| below `near` | 1 | `render.lod.near` (16) |
+| `near` to `mid` | 2 | `render.lod.mid` (40) |
+| `mid` to `far` | 4 | `render.lod.far` (80) |
+| beyond `far` | 8 | |
+
+The three distances get multiplied by the player's quality scale (see [Per-player graphics quality](#per-player-graphics-quality)). A 3 block hysteresis keeps the factor from flickering at the borders.
+
+Two more rules:
+
+- Behind the camera. With `render.lod.behind` (default `true`), a structure more than 6 blocks away, whose direction is more than 110 degrees off from where the player looks, has its factor doubled, up to 8. It gets updated half as often.
+- Sag limit. The gap is capped by `render.lod.max-ticks` (32), and by a visible drift limit. `render.lod.sag` sets how much drift per block of distance is accepted. A bigger value allows longer gaps for distant structures.
+
+For distant structures the gap gets rounded down to a power of two. That keeps the update timing regular.
+
+### Why staggering is off
+
+`render.stagger` (default `false`) spreads the updates of one structure's displays over different ticks, so the cost is spread out too. But then the displays turn at different moments. Under network jitter, that shows up as visible tearing. So by default, all the displays of a structure update on the same tick.
+
+## Simulation tiers (`lod.*`)
+
+The native physics engine decides how much work each structure needs, based on how far it is from the nearest player.
+
+| Tier | Distance from the nearest player | What happens |
+|---|---|---|
+| Full | Within `lod.fast-radius` (48) | Simulated every tick. |
+| Slow | Beyond `lod.fast-radius` | Simulated in a second group, integrated every 4 ticks. Sent with the `slow` state. |
+| Frozen | Beyond `lod.sim-radius` (128) | Not simulated. Sent once with the `frozen` state, and nothing else until a player comes closer. |
+
+Both thresholds have an 8 block margin. That way a structure doesn't flip between tiers at a border. Structures at rest sleep inside the physics engine and cost very little.
+
+Structures beyond `render.view-distance` aren't sent to a player at all. They get removed from that player's view once they're more than 8 blocks past the view distance.
+
+## Per-player graphics quality
+
+Each player picks one of three levels on the Graphics page of the menu. The choice is saved per player, and it only changes that player's view.
+
+| Level | Display view range (multiplier) | Pacing distances (multiplier) | Effect |
+|---|---|---|---|
+| Performance | 0.6 | 0.5 | Distant parts update less often and get hidden sooner. |
+| Balanced (default) | 1.0 | 1.0 | Smooth up close, lighter in the distance. |
+| Quality | 1.4 | 1.6 | Structures stay detailed further away. |
+
+The view range multiplier goes into each display's view range, which is how far the client draws it. The pacing multiplier scales the `near`, `mid` and `far` thresholds for that player.
+
+## Client settings for weak GPUs
+
+These are vanilla client options, not plugin settings. On a weak computer, changing them usually helps more than any server setting:
+
+- Turn VSync off.
+- Set Graphics to Fast.
+- Lower the Entity Distance slider. It limits how far display entities get drawn.
+
+## Server-side settings
+
+| Setting | Effect on cost |
+|---|---|
+| `render.view-distance` | Lower values send fewer structures to each player. |
+| `render.lod.*` | Pacing of rotation updates. Lower `far` and `near` for more savings. |
+| `render.batch-error` | Higher values send fewer rotation packets. |
+| `lod.fast-radius` and `lod.sim-radius` | Lower values make distant structures slow or frozen sooner. |
+| `colliders.per-player` | Reserved collision slots per player. Lower values use fewer entities. |
+| `terrain.sections-per-tick` | Chunk sections read per tick for the collision terrain. Lower values spread the work over more ticks. |
+| `physics.substeps`, `physics.solver-iterations` | Higher values give more accurate physics, and cost more physics time. |
+
+Changes made with `/parallax tune` take effect straight away, but they're lost on restart. Use the file for anything you want to keep.
+
+## Measuring with `/parallax stats`
+
+`/parallax stats` prints the current counters, then resets the averages. It shows:
+
+- The main thread: average and maximum time per tick, and packets sent per tick.
+- The time per tick in each phase: waiting for the native step, behaviours, frame, entries and launch.
+- For each world: the number of bodies (total, active, sleeping, frozen), the loaded terrain sections, the average, last and maximum native step time, and the most expensive native profile entries.
+- Cleanup runs of retired entity ids and ghost slots.
+- JVM heap usage and maximum heap, server TPS and average tick time.
+
+A structure that costs more than you'd expect usually shows up as a high native step time (too many active bodies, or too many contacts), or as high packet counts (too many visible displays).
