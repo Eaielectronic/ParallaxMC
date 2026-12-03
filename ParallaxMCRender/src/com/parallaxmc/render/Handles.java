@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.BlockShapes;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Orient;
 import com.parallaxmc.engine.Structure;
@@ -65,7 +66,7 @@ public final class Handles {
             List<Integer> l = new ArrayList<>();
             for (int i = 0; i < s.n; i++) {
                 BlockState st = s.states[i];
-                if (BlockRules.worthy(st) && st.getFluidState().isEmpty() && !(st.getBlock() instanceof BaseFireBlock)) {
+                if ((BlockRules.worthy(st) || s.kind == Structure.DYNAMIC && BlockShapes.isSeat(st)) && st.getFluidState().isEmpty() && !(st.getBlock() instanceof BaseFireBlock)) {
                     l.add(i);
                 }
             }

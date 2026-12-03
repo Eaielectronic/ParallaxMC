@@ -210,6 +210,11 @@ public final class Shadows implements Listener {
         ShadowView.publish(out);
     }
 
+    public boolean casts(int id, long k) {
+        Long2ObjectOpenHashMap<BlockState> m = cast.get(id);
+        return m != null && m.containsKey(k);
+    }
+
     public void invalidate(int id) {
         basis.remove(id);
     }

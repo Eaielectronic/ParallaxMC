@@ -48,7 +48,7 @@ public final class Deck {
     private static final float GRAVITY = 0.08f;
     private static final float UPRIGHT = (float) Math.cos(Math.toRadians(45));
     private final Engine e;
-    private final ShipSpace space = new ShipSpace();
+    private final ShipSpace space;
     private final Walker.Controls controls = new Walker.Controls();
     private final Map<UUID, Mode> personal = new HashMap<>();
     public Mode mode = Mode.AUTO;
@@ -63,6 +63,7 @@ public final class Deck {
 
     public Deck(Engine e) {
         this.e = e;
+        this.space = new ShipSpace(e);
     }
 
     public void load(FileConfiguration c) {
@@ -334,8 +335,9 @@ public final class Deck {
         hull.world = false;
         double[] box = w.box(w.x, w.y, w.z);
         boolean noHull = !w.onGround && w.vy < 0 && hull.collide(1, box, -2.5) <= -2.5 + 1e-6;
-        boolean onWorld = w.onGround && hull.collide(1, box, -0.05) <= -0.05 + 1e-9;
+        boolean offHull = w.onGround && hull.collide(1, box, -0.05) <= -0.05 + 1e-9;
         hull.world = true;
+        boolean onWorld = offHull && hull.collide(1, box, -0.05) > -0.05 + 1e-9;
         if (noHull || onWorld) {
             t.ashore = onWorld;
             DiagLog.line("DECK why tick=%d p=%s %s local=(%.3f,%.3f,%.3f) v=(%.3f,%.3f,%.3f) g=%b", s.world.tick, p.getName(), noHull ? "vide-dessous" : "sol-du-monde", w.x, w.y, w.z, w.vx, w.vy, w.vz, w.onGround);

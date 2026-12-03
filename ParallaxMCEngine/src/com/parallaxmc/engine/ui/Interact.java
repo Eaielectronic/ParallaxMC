@@ -174,11 +174,12 @@ public final class Interact implements Listener {
                 }
             }
         }
-        if (item == null || !item.getType().isBlock() || item.getType().isAir()) {
-            return false;
-        }
         Pick.Hit h = aim(p);
-        if (h == null || sitsInstead(p, h)) {
+        if (h != null && sitsInstead(p, h) && !e().vertex.sitting(p)) {
+            sit(p, h.s);
+            return true;
+        }
+        if (h == null || item == null || !item.getType().isBlock() || item.getType().isAir()) {
             return false;
         }
         if (cooldown(lastRight, p, 180)) {
@@ -204,6 +205,12 @@ public final class Interact implements Listener {
     private void handle(Player p, Target ht) {
         Structure s = ht.s();
         if (!s.world.bodies.containsKey(s.id) || e().yard == null || cooldown(lastRight, p, 180)) {
+            return;
+        }
+        if (!p.isSneaking() && s.kind == Structure.DYNAMIC && BlockShapes.isSeat(s.states[ht.voxel()])) {
+            if (!e().vertex.sitting(p)) {
+                sit(p, s);
+            }
             return;
         }
         Pick.Hit h = aim(p);
@@ -483,20 +490,23 @@ public final class Interact implements Listener {
                 p.sendActionBar(Component.text(Lang.f("engine.interact.bruleur_air_chaud", Math.round(lv * 100), Math.round(s.aero.amount()), s.aero.capacity()), NamedTextColor.GOLD));
                 return;
             }
-            boolean drivable = s.vehicle != null || e().joints.hasDrive(s);
-            if (e().vertex.seated(p)) {
+            if (e().vertex.sitting(p)) {
                 return;
             }
-            if (!drivable && s.seatCount() == 0) {
-                if (p.getInventory().getItemInMainHand().getType().isAir() && !e().vertex.embark(p, s)) {
+            if (s.vehicle == null && !e().joints.hasDrive(s) && s.seatCount() == 0) {
+                if (!e().vertex.seated(p) && p.getInventory().getItemInMainHand().getType().isAir() && !e().vertex.embark(p, s)) {
                     p.sendActionBar(Component.text(Lang.t("engine.interact.tiens_toi_sur_pont_pour"), NamedTextColor.GRAY));
                 }
                 return;
             }
-            boolean pilot = drivable && !e().vertex.hasPilot(s);
-            if (e().vertex.sit(p, s, pilot)) {
-                p.sendMessage(ChatColor.GREEN + (pilot ? Lang.t("engine.interact.pilotes", s.id, Commands.controls(s)) : Lang.t("engine.interact.assis_shift_pour_lever")));
-            }
+            sit(p, s);
         }));
+    }
+
+    private void sit(Player p, Structure s) {
+        boolean pilot = (s.vehicle != null || e().joints.hasDrive(s)) && !e().vertex.hasPilot(s);
+        if (e().vertex.sit(p, s, pilot)) {
+            p.sendMessage(ChatColor.GREEN + (pilot ? Lang.t("engine.interact.pilotes", s.id, Commands.controls(s)) : Lang.t("engine.interact.assis_shift_pour_lever")));
+        }
     }
 }

@@ -107,21 +107,21 @@ public final class Seats {
 
     public void moved(Structure from, Structure to) {
         for (Seat t : byPlayer.values()) {
-            if (t.s == from) {
-                int gx = (int) Math.floor(t.ex);
-                int gz = (int) Math.floor(t.ez);
-                boolean keep = false;
-                for (int i = 0; i < to.n; i++) {
-                    if (to.vx[i] == gx && to.vz[i] == gz) {
-                        keep = true;
-                        break;
-                    }
-                }
-                if (keep) {
-                    t.s = to;
-                }
+            if (t.s == from && (t.w != null || column(to, t.ex, t.ez))) {
+                t.s = to;
             }
         }
+    }
+
+    private static boolean column(Structure s, float x, float z) {
+        int gx = (int) Math.floor(x);
+        int gz = (int) Math.floor(z);
+        for (int i = 0; i < s.n; i++) {
+            if (s.vx[i] == gx && s.vz[i] == gz) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Seat pilotOf(Structure s) {
@@ -173,7 +173,8 @@ public final class Seats {
     }
 
     public boolean sit(Player p, Structure s, boolean pilot) {
-        if (!s.hasInfo || byPlayer.containsKey(p.getUniqueId())) {
+        Seat walking = byPlayer.get(p.getUniqueId());
+        if (!s.hasInfo || walking != null && walking.w == null) {
             return false;
         }
         Location l = p.getLocation();
@@ -213,6 +214,11 @@ public final class Seats {
         }
         if (Double.isNaN(rideDelta)) {
             measure(p);
+        }
+        if (walking != null) {
+            byPlayer.remove(p.getUniqueId());
+            hide(walking);
+            unsync(walking, p);
         }
         Seat t = new Seat(s, p, Bukkit.getUnsafe().nextEntityId(s.world.world), seat, exit, pilot);
         if (best >= 0 && s.states[best].hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
@@ -366,7 +372,7 @@ public final class Seats {
         Location l = p.getLocation();
         float[] foot = toLocal(s, l.getX(), l.getY(), l.getZ());
         Walker w = new Walker(foot[0], foot[1], foot[2]);
-        ShipSpace sp = new ShipSpace().bind(s);
+        ShipSpace sp = new ShipSpace(engine).bind(s);
         sp.world = false;
         double lift = -1;
         for (double up : new double[] {0.6, 0.4, 0.25, 0.1, 0.02}) {

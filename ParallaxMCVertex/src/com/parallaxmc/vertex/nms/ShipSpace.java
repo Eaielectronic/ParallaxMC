@@ -1,5 +1,6 @@
 package com.parallaxmc.vertex.nms;
 
+import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.physics.Collision;
 import com.parallaxmc.vertex.deck.Space;
@@ -16,9 +17,14 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class ShipSpace implements Space {
     private static final Direction.Axis[] AXES = {Direction.Axis.X, Direction.Axis.Y, Direction.Axis.Z};
+    private final Engine engine;
     private Structure s;
     private Long2IntOpenHashMap cells;
     private final List<VoxelShape> found = new ArrayList<>();
+
+    public ShipSpace(Engine engine) {
+        this.engine = engine;
+    }
 
     public ShipSpace bind(Structure s) {
         this.s = s;
@@ -79,7 +85,7 @@ public final class ShipSpace implements Space {
                 for (int z = (int) Math.floor(wz0); z <= (int) Math.floor(wz1); z++) {
                     at.set(x, y, z);
                     BlockState st = lv.getBlockStateIfLoaded(at);
-                    if (st == null || st.isAir()) {
+                    if (st == null || st.isAir() || engine.shadows != null && engine.shadows.casts(s.id, at.asLong())) {
                         continue;
                     }
                     VoxelShape sh = st.getCollisionShape(lv, at);
