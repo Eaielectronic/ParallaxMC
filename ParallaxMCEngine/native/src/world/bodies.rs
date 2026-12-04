@@ -1,6 +1,23 @@
 use super::*;
 
 impl World {
+    pub(crate) fn load(&mut self, r: &mut Reader) -> Result<(), String> {
+        let id = r.i32()?;
+        let f = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+        let pt = self.to_local(DVec3::new(r.f64()?, r.f64()?, r.f64()?));
+        let wake = r.u8()? != 0;
+        if let Some(b) = self.bodies.get(&id) {
+            let rb = &mut self.lanes[b.lane].bodies[b.handle];
+            if rb.is_dynamic() {
+                if wake {
+                    rb.wake_up(true);
+                }
+                self.loads.push((id, f, pt));
+            }
+        }
+        Ok(())
+    }
+
     #[inline]
     pub fn to_local(&self, p: DVec3) -> Vec3 {
         (p - self.origin).as_vec3()

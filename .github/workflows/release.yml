@@ -150,11 +150,11 @@ jobs:
             echo
             echo "| File | Use |"
             echo "|---|---|"
-            echo "| ParallaxMC.jar | The whole plugin: engine, rendering and player collisions. Install this one, alone. |"
-            echo "| ParallaxMC-Engine.jar | The engine only. Add ParallaxMC-Render.jar and ParallaxMC-Vertex.jar to get the same as ParallaxMC.jar. |"
-            echo "| ParallaxMC-Render.jar | Rendering of the structures. Needs ParallaxMC-Engine.jar. |"
-            echo "| ParallaxMC-Vertex.jar | Player collisions on moving structures. Needs ParallaxMC-Engine.jar. |"
-            echo "| parallaxmc-api.jar | Java API to compile your own extensions against. |"
+            echo "| ParallaxMC-$v.jar | The whole plugin: engine, rendering and player collisions. Install this one, alone. |"
+            echo "| ParallaxMC-Engine-$v.jar | The engine only. Add ParallaxMC-Render.jar and ParallaxMC-Vertex.jar to get the same as ParallaxMC.jar. |"
+            echo "| ParallaxMC-Render-$v.jar | Rendering of the structures. Needs ParallaxMC-Engine.jar. |"
+            echo "| ParallaxMC-Vertex-$v.jar | Player collisions on moving structures. Needs ParallaxMC-Engine.jar. |"
+            echo "| parallaxmc-api-$v.jar | Java API to compile your own extensions against. |"
             echo
             if [ -f "release-notes/$v.md" ]; then
               cat "release-notes/$v.md"
@@ -175,8 +175,12 @@ jobs:
           done
           flags=()
           if [ '${{ needs.meta.outputs.channel }}' != release ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          mkdir -p out
+          for j in ParallaxMC ParallaxMC-Engine ParallaxMC-Render ParallaxMC-Vertex parallaxmc-api; do
+            cp "dist/$j.jar" "out/$j-$v.jar"
+          done
           gh release create "v$v" \
-            dist/ParallaxMC.jar dist/ParallaxMC-Engine.jar dist/ParallaxMC-Render.jar dist/ParallaxMC-Vertex.jar dist/parallaxmc-api.jar \
+            out/ParallaxMC-$v.jar out/ParallaxMC-Engine-$v.jar out/ParallaxMC-Render-$v.jar out/ParallaxMC-Vertex-$v.jar out/parallaxmc-api-$v.jar \
             --target "$GITHUB_SHA" \
             --title "ParallaxMC $v (${{ needs.meta.outputs.channel }})" \
             --notes-file notes.md \

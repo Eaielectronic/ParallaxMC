@@ -9,8 +9,10 @@ import com.parallaxmc.engine.nms.Net;
 import com.parallaxmc.engine.physics.Shapes;
 import com.parallaxmc.engine.physics.SimWorld;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -198,23 +201,29 @@ public final class Colliders {
             }
             BlockPos.MutableBlockPos bp = new BlockPos.MutableBlockPos();
             long lastKey = Long.MIN_VALUE;
-            for (int idx = 0; idx < s.pocket.length; idx++) {
-                long pk = s.pocket[idx];
-                for (float[] o : e.POCKET_PROBES) {
-                    Structure.localToWorld(Shapes.unX(pk) + 0.5f + o[0] - s.comX, Shapes.unY(pk) + 0.5f + o[1] - s.comY, Shapes.unZ(pk) + 0.5f + o[2] - s.comZ, s.px, s.py, s.pz, s.qx, s.qy, s.qz, s.qw, tmp);
-                    bp.set((int) Math.floor(tmp[0]), (int) Math.floor(tmp[1]), (int) Math.floor(tmp[2]));
-                    long k = bp.asLong();
-                    if (k == lastKey) {
-                        continue;
-                    }
-                    lastKey = k;
-                    if (s.pocketSeen.containsKey(k)) {
-                        s.pocketSeen.put(k, sw.tick);
-                        continue;
-                    }
-                    BlockState st = sw.level.getBlockStateIfLoaded(bp);
-                    if (st != null && !st.getFluidState().isEmpty() && st.getCollisionShape(sw.level, bp).isEmpty()) {
-                        s.pocketSeen.put(k, sw.tick);
+            int ahead = s.moved ? s.batch + 2 : 0;
+            for (int dt = 0; dt <= ahead; dt += 2) {
+                float sec = dt * 0.05f;
+                float[] q = dt == 0 ? new float[] {s.qx, s.qy, s.qz, s.qw} : s.predictedRotation(sec);
+                double ox = s.px + s.lx * sec, oy = s.py + s.ly * sec, oz = s.pz + s.lz * sec;
+                for (int idx = 0; idx < s.pocket.length; idx++) {
+                    long pk = s.pocket[idx];
+                    for (float[] o : e.POCKET_PROBES) {
+                        Structure.localToWorld(Shapes.unX(pk) + 0.5f + o[0] - s.comX, Shapes.unY(pk) + 0.5f + o[1] - s.comY, Shapes.unZ(pk) + 0.5f + o[2] - s.comZ, ox, oy, oz, q[0], q[1], q[2], q[3], tmp);
+                        bp.set((int) Math.floor(tmp[0]), (int) Math.floor(tmp[1]), (int) Math.floor(tmp[2]));
+                        long k = bp.asLong();
+                        if (k == lastKey) {
+                            continue;
+                        }
+                        lastKey = k;
+                        if (s.pocketSeen.containsKey(k)) {
+                            s.pocketSeen.put(k, sw.tick);
+                            continue;
+                        }
+                        BlockState st = sw.level.getBlockStateIfLoaded(bp);
+                        if (st != null && !st.getFluidState().isEmpty() && st.getCollisionShape(sw.level, bp).isEmpty()) {
+                            s.pocketSeen.put(k, sw.tick);
+                        }
                     }
                 }
             }
@@ -230,50 +239,51 @@ public final class Colliders {
 
     public void pockets(SimWorld sw, Rider v, Player p) {
         Location l = p.getLocation();
-        BlockState air = Blocks.AIR.defaultBlockState();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (Structure s : sw.bodies.values()) {
             LongOpenHashSet now = s.pocketWorld;
-            LongOpenHashSet had = v.pockets.get(s);
+            Long2ObjectOpenHashMap<BlockState> had = v.pockets.get(s);
             boolean near = now != null && !now.isEmpty() && Math.abs(s.px - l.getX()) < s.radius + 40 && Math.abs(s.pz - l.getZ()) < s.radius + 40;
             if (!near) {
                 if (had != null) {
-                    restore(sw, v, had);
+                    restore(sw, v, had.keySet());
                     v.pockets.remove(s);
                     v.pocketsFrom.remove(s);
                 }
                 continue;
             }
             if (had == null) {
-                had = new LongOpenHashSet();
+                had = new Long2ObjectOpenHashMap<>();
                 v.pockets.put(s, had);
             }
             boolean refresh = s.pocketTick == sw.tick && (sw.tick + s.id) % 200 == 0;
-            if (!refresh && v.pocketsFrom.get(s) == now) {
-                continue;
-            }
+            boolean same = v.pocketsFrom.get(s) == now;
             v.pocketsFrom.put(s, now);
             LongIterator it = now.iterator();
             while (it.hasNext()) {
                 long k = it.nextLong();
-                if (had.add(k) || refresh) {
-                    v.s.out.add(Net.block(BlockPos.of(k), air));
+                BlockState st = sw.level.getBlockStateIfLoaded(at.set(k));
+                if (st != null && (refresh || had.get(k) != st)) {
+                    had.put(k, st);
+                    v.s.out.add(Net.block(at.immutable(), dry(st)));
                 }
             }
-            LongIterator old = had.iterator();
-            while (old.hasNext()) {
-                long k = old.nextLong();
-                if (!now.contains(k)) {
-                    old.remove();
-                    BlockPos bp = BlockPos.of(k);
-                    v.s.out.add(Net.blockUpdate(sw.level, bp));
+            if (!same) {
+                LongIterator old = had.keySet().iterator();
+                while (old.hasNext()) {
+                    long k = old.nextLong();
+                    if (!now.contains(k)) {
+                        old.remove();
+                        v.s.out.add(Net.blockUpdate(sw.level, BlockPos.of(k)));
+                    }
                 }
             }
         }
-        Iterator<Map.Entry<Structure, LongOpenHashSet>> e = v.pockets.entrySet().iterator();
+        Iterator<Map.Entry<Structure, Long2ObjectOpenHashMap<BlockState>>> e = v.pockets.entrySet().iterator();
         while (e.hasNext()) {
-            Map.Entry<Structure, LongOpenHashSet> en = e.next();
+            Map.Entry<Structure, Long2ObjectOpenHashMap<BlockState>> en = e.next();
             if (!sw.bodies.containsKey(en.getKey().id)) {
-                restore(sw, v, en.getValue());
+                restore(sw, v, en.getValue().keySet());
                 v.pocketsFrom.remove(en.getKey());
                 e.remove();
             }
@@ -292,7 +302,17 @@ public final class Colliders {
         v.inPocket = false;
     }
 
-    public void restore(SimWorld sw, Rider v, LongOpenHashSet set) {
+    private static BlockState dry(BlockState st) {
+        if (st.getFluidState().isEmpty()) {
+            return st;
+        }
+        if (st.hasProperty(BlockStateProperties.WATERLOGGED)) {
+            return st.setValue(BlockStateProperties.WATERLOGGED, false);
+        }
+        return Blocks.AIR.defaultBlockState();
+    }
+
+    public void restore(SimWorld sw, Rider v, LongSet set) {
         LongIterator it = set.iterator();
         while (it.hasNext()) {
             v.s.out.add(Net.blockUpdate(sw.level, BlockPos.of(it.nextLong())));

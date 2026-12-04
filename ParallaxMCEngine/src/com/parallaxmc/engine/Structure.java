@@ -76,6 +76,7 @@ public final class Structure {
 
     public final long[] pocket;
     public LongOpenHashSet pocketWorld;
+    private LongOpenHashSet pocketSet;
     public int pocketTick;
     public Long2IntOpenHashMap pocketSeen;
     public boolean solid;
@@ -685,6 +686,13 @@ public final class Structure {
         solidPos = pos;
         solidStates = states;
         solidVoxel = voxel;
+    }
+
+    public boolean pocketed(int x, int y, int z) {
+        if (pocketSet == null) {
+            pocketSet = new LongOpenHashSet(pocket);
+        }
+        return pocketSet.contains(key(x, y, z));
     }
 
     public void solidify(long[] pos, int[] voxel, BlockState[] states) {

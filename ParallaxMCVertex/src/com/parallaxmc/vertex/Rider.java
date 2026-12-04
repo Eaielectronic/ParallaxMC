@@ -3,12 +3,14 @@ package com.parallaxmc.vertex;
 import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.player.Session;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
+import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 
 public final class Rider implements Session.Part {
@@ -39,7 +41,7 @@ public final class Rider implements Session.Part {
     public double liftY;
     public int liftUntil = -1;
     public boolean inPocket;
-    public final Map<Structure, LongOpenHashSet> pockets = new HashMap<>();
+    public final Map<Structure, Long2ObjectOpenHashMap<BlockState>> pockets = new HashMap<>();
     public final Map<Structure, LongOpenHashSet> pocketsFrom = new IdentityHashMap<>();
     public long carriedTicks;
     public int hoverUntil = -1;

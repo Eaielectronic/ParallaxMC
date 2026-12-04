@@ -3,19 +3,21 @@ package com.parallaxmc.engine.machines;
 import com.parallaxmc.engine.BlockShapes;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Structure;
+import com.parallaxmc.engine.physics.Cmd;
+import com.parallaxmc.engine.physics.Collision;
 import com.parallaxmc.engine.physics.SimWorld;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Predicate;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
@@ -47,8 +49,13 @@ public final class Support {
     private final Host plugin;
     private final double[] lp = new double[3];
     private final double[] wp = new double[3];
+    private static final double STEP = 0.6;
+    private static final double JUMP = 0.42;
+    private static final double PLAYER_VOLUME = 0.6 * 0.6 * 1.8;
     public static boolean enabled = true;
     public int carried;
+    private Set<UUID> loaded = new HashSet<>();
+    private Set<UUID> loading = new HashSet<>();
 
     public Support(Host plugin) {
         this.plugin = plugin;
@@ -71,6 +78,10 @@ public final class Support {
         if (!enabled) {
             return;
         }
+        Set<UUID> was = loaded;
+        loaded = loading;
+        loading = was;
+        loading.clear();
         for (SimWorld sw : worlds.values()) {
             if (yard.test(sw.world) || sw.world.getPlayers().isEmpty()) {
                 continue;
@@ -116,36 +127,47 @@ public final class Support {
         s.localGridOfWorld(l.getX(), l.getY(), l.getZ(), lp);
         int cx = (int) Math.floor(lp[0]), cz = (int) Math.floor(lp[2]);
         int cy = (int) Math.floor(lp[1] - 0.001);
-        int vi = cells.get(Structure.key(cx, cy, cz));
+        net.minecraft.world.entity.Entity h = ((CraftEntity) e).getHandle();
+        Vec3 dv = h.getDeltaMovement();
+        boolean mob = walker(e);
+        if (mob && dv.y > 0.1) {
+            return;
+        }
+        double half = mob ? Math.min(0.49, h.getBbWidth() / 2) : 0;
+        double fx = lp[0] - cx, fz = lp[2] - cz;
+        int fy = mob ? (int) Math.floor(lp[1] + 0.001) : cy;
+        double here = top(s, cells, cx, fy, cz, fx, fz, half);
+        double under = top(s, cells, cx, fy - 1, cz, fx, fz, half);
         double top;
         boolean blocked = false;
-        if (vi >= 0 && (top = topOf(s.states[vi])) > 0 && walker(e) && lp[1] < top + cy - 0.95 && lp[1] - cy < 0.6) {
-            int below = cells.get(Structure.key(cx, cy - 1, cz));
-            if (below < 0 || (top = topOf(s.states[below])) <= 0) {
-                return;
-            }
-            top += cy - 1;
-            blocked = true;
-            if (lp[1] > top + 0.6 || lp[1] < top - 0.95) {
-                return;
-            }
-        } else if (vi >= 0 && (top = topOf(s.states[vi])) > 0) {
-            top += cy;
+        boolean jump = false;
+        if (!Double.isNaN(here) && (!mob || here - lp[1] <= STEP || dv.y < 0 && here - lp[1] <= 0.95)) {
+            top = here;
             if (lp[1] > top + 0.05 || lp[1] < top - 0.95) {
                 return;
+            }
+        } else if (!Double.isNaN(here)) {
+            if (Double.isNaN(under) || lp[1] > under + 0.6 || lp[1] < under - 0.95) {
+                return;
+            }
+            top = under;
+            blocked = true;
+            jump = here - under <= 1.0 + 1e-6 && clear(s, cells, cx, here, cz, h.getBbHeight());
+            s.localGridOfWorld(h.xo, h.yo, h.zo, wp);
+            int px = (int) Math.floor(wp[0]), pz = (int) Math.floor(wp[2]);
+            if (px != cx) {
+                lp[0] = px < cx ? cx - half - 0.001 : cx + 1 + half + 0.001;
+            }
+            if (pz != cz) {
+                lp[2] = pz < cz ? cz - half - 0.001 : cz + 1 + half + 0.001;
             }
         } else {
-            int below = cells.get(Structure.key(cx, cy - 1, cz));
-            if (below < 0 || (top = topOf(s.states[below])) <= 0) {
+            if (Double.isNaN(under) || lp[1] > under + 0.05 || lp[1] < under - 0.95) {
                 return;
             }
-            top += cy - 1;
-            if (lp[1] > top + 0.05 || lp[1] < top - 0.95) {
-                return;
-            }
+            top = under;
         }
-        net.minecraft.world.entity.Entity h = ((CraftEntity) e).getHandle();
-        if (e instanceof FallingBlock fb && h.getDeltaMovement().y <= 0) {
+        if (e instanceof FallingBlock fb && dv.y <= 0) {
             land(s, fb, cx, (int) Math.round(top), cz);
             return;
         }
@@ -153,26 +175,54 @@ public final class Support {
         Vector3f arm = new Vector3f((float) (wp[0] - s.px), (float) (wp[1] - s.py), (float) (wp[2] - s.pz));
         Vector3f spin = new Vector3f(s.ax, s.ay, s.az).cross(arm);
         double vx = (s.lx + spin.x) / 20.0, vy = (s.ly + spin.y) / 20.0, vz = (s.lz + spin.z) / 20.0;
-        Vec3 dv = h.getDeltaMovement();
-        double rx = blocked ? 0 : (dv.x - vx) * 0.6, rz = blocked ? 0 : (dv.z - vz) * 0.6;
+        double rx = (dv.x - vx) * 0.6, rz = (dv.z - vz) * 0.6;
         h.setPos(wp[0], wp[1] + 0.001, wp[2]);
-        h.setDeltaMovement(vx + rx, Math.max(vy, 0), vz + rz);
-        h.setOnGround(true);
+        if (jump && rx * rx + rz * rz > 1e-5) {
+            h.setDeltaMovement(vx + rx, Math.max(vy, 0) + JUMP, vz + rz);
+            h.setOnGround(false);
+        } else {
+            h.setDeltaMovement(blocked ? vx : vx + rx, Math.max(vy, 0), blocked ? vz : vz + rz);
+            h.setOnGround(true);
+            if (mob) {
+                load(s, h, e.getUniqueId());
+            }
+        }
         h.needsSync = true;
         carried++;
     }
 
-    private static double topOf(BlockState st) {
-        if (BlockShapes.ghost(st)) {
-            return -1;
+    private void load(Structure s, net.minecraft.world.entity.Entity h, UUID id) {
+        if (s.kind != Structure.DYNAMIC || !plugin.engine.weight) {
+            return;
         }
-        VoxelShape sh;
-        try {
-            sh = st.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
-        } catch (RuntimeException ex) {
-            return -1;
+        double volume = h.getBbWidth() * h.getBbWidth() * h.getBbHeight();
+        float mass = (float) (plugin.engine.playerMass * volume / PLAYER_VOLUME);
+        boolean landed = !loaded.contains(id);
+        loading.add(id);
+        s.world.cmd().body(Cmd.BODY_LOAD, s.id).f32(0).f32(mass * plugin.engine.gravity).f32(0).f64(wp[0]).f64(wp[1]).f64(wp[2]).u8(landed ? 1 : 0);
+    }
+
+    private static double top(Structure s, Long2IntOpenHashMap cells, int x, int y, int z, double fx, double fz, double half) {
+        int i = cells.get(Structure.key(x, y, z));
+        if (i < 0 || i >= s.n || BlockShapes.ghost(s.states[i])) {
+            return Double.NaN;
         }
-        return sh.isEmpty() ? -1 : sh.max(Direction.Axis.Y);
+        double best = Double.NaN;
+        for (AABB a : Collision.shape(s.states[i], s.o(i)).toAabbs()) {
+            if (a.maxX > fx - half && a.minX < fx + half && a.maxZ > fz - half && a.minZ < fz + half && !(a.maxY <= best)) {
+                best = a.maxY;
+            }
+        }
+        return Double.isNaN(best) ? best : y + best;
+    }
+
+    private static boolean clear(Structure s, Long2IntOpenHashMap cells, int x, double from, int z, double height) {
+        for (int y = (int) Math.floor(from + 1e-6); y <= (int) Math.floor(from + height); y++) {
+            if (!Double.isNaN(top(s, cells, x, y, z, 0.5, 0.5, 0.5))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void land(Structure s, FallingBlock fb, int x, int y, int z) {

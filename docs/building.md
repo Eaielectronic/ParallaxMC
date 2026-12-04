@@ -84,7 +84,7 @@ The workflow does this:
 2. Builds both native libraries for five targets. Linux x86_64 and ARM64 are built for glibc 2.17 and newer. macOS Apple Silicon and macOS Intel. All of those are cross-compiled on Linux with `cargo zigbuild`. Windows x86_64 (MSVC) is built on a Windows runner. On Linux x86_64, the workflow runs `cargo test --release --locked` at the root. The Rust API crate is built on Linux and Windows.
 3. Downloads Purpur for the `minecraft` version, extracts its classes, and runs `./build.sh` with `NATIVES_DIR` (both libraries for all five targets) and `SKIP_CREATE=1`.
 4. Checks that `ParallaxMC.jar`, `ParallaxMC-Engine.jar` and `ParallaxMC-Vertex.jar` each hold the five platforms. Checks that the engine-only library in `ParallaxMC-Engine.jar` differs from the full one in `ParallaxMC.jar`, and that the library in `ParallaxMC-Vertex.jar` is identical to the one in `ParallaxMC.jar`. Checks that the four `plugin.yml` files have the right version, and that no private jar got built.
-5. Creates the GitHub release `v<version>`. It attaches `ParallaxMC.jar`, `ParallaxMC-Engine.jar`, `ParallaxMC-Render.jar`, `ParallaxMC-Vertex.jar` and `parallaxmc-api.jar`. The release notes list the commits since the previous tag. Alpha, beta and rc versions are marked as pre-releases.
+5. Creates the GitHub release `v<version>`. It attaches `ParallaxMC.jar`, `ParallaxMC-Engine.jar`, `ParallaxMC-Render.jar`, `ParallaxMC-Vertex.jar` and `parallaxmc-api.jar`, each renamed with the version, for example `ParallaxMC-1.0.2.jar`. The release notes list the commits since the previous tag. Alpha, beta and rc versions are marked as pre-releases.
 
 ## Native tests
 

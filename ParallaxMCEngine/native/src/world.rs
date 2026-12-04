@@ -108,6 +108,7 @@ pub struct World {
     pub last_step_us: u32,
     pub order: Vec<i32>,
     pub weights: Vec<(i32, Vec3, Vec3)>,
+    pub loads: Vec<(i32, Vec3, Vec3)>,
     pub joints: HashMap<i32, JointDef>,
     pub wheels: HashMap<i32, WheelSus>,
     pub wind: Wind,
@@ -278,6 +279,7 @@ impl World {
             diag_prev: HashMap::new(),
             order: Vec::new(),
             weights: Vec::new(),
+            loads: Vec::new(),
             joints: HashMap::new(),
             wheels: HashMap::new(),
             wind: Wind::default(),
@@ -372,6 +374,8 @@ impl<L: Layer> Engine<L> {
         layer.support(w);
         w.lap("apply_forces");
         w.weights.clear();
+        let loads = std::mem::take(&mut w.loads);
+        w.weights.extend(loads);
         layer.loads(w);
         w.lap("block_kinematics");
         w.block_kinematics();
@@ -782,6 +786,7 @@ impl<L: Layer> Engine<L> {
                                 }
                     }
                 }
+                28 => w.load(&mut r)?,
                 _ => {
                     if !layer.command(w, op, &mut r)? {
                         return Err(format!("opcode inconnu {op}"));

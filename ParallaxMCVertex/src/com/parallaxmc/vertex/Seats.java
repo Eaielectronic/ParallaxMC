@@ -67,6 +67,7 @@ public final class Seats {
         public boolean fly;
         public boolean jumpLatch;
         public boolean ashore;
+        public long block = Long.MIN_VALUE;
 
         public Seat(Structure s, Player p, int entityId, float[] seat, float[] exit, boolean pilot) {
             this.s = s;
@@ -106,11 +107,24 @@ public final class Seats {
     }
 
     public void moved(Structure from, Structure to) {
-        for (Seat t : byPlayer.values()) {
-            if (t.s == from && (t.w != null || column(to, t.ex, t.ez))) {
+        for (Seat t : new ArrayList<>(byPlayer.values())) {
+            if (t.s != from) {
+                continue;
+            }
+            boolean kept = t.w != null || (t.block == Long.MIN_VALUE ? column(to, t.ex, t.ez) : seatAt(to, t.block));
+            if (t.block != Long.MIN_VALUE || kept) {
                 t.s = to;
             }
+            Player p = Bukkit.getPlayer(t.uuid);
+            if (!kept && t.block != Long.MIN_VALUE && p != null) {
+                stand(p, true);
+            }
         }
+    }
+
+    private static boolean seatAt(Structure s, long key) {
+        int i = s.cells().get(key);
+        return i >= 0 && i < s.n && isSeat(s.states[i]);
     }
 
     private static boolean column(Structure s, float x, float z) {
@@ -224,6 +238,9 @@ public final class Seats {
         if (best >= 0 && s.states[best].hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
             Direction d = s.states[best].getValue(BlockStateProperties.HORIZONTAL_FACING);
             t.fwd = new float[] {-d.getStepX(), 0f, -d.getStepZ()};
+        }
+        if (best >= 0) {
+            t.block = Structure.key(s.vx[best], s.vy[best], s.vz[best]);
         }
         byPlayer.put(p.getUniqueId(), t);
         Rider v = Rider.of(engine.sessions.of(p), engine.slots);

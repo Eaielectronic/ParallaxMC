@@ -20,6 +20,7 @@ public final class Cmd {
     public static final int BODY_GRAVITY = 13;
     public static final int BODY_WAKE = 14;
     public static final int BODY_KIND = 15;
+    public static final int BODY_LOAD = 28;
     public static final int SHAPE_DEF = 40;
     public static final int BODY_SHAPES = 41;
     public static final int PLAYER_LAG = 42;

@@ -63,6 +63,8 @@ public final class Effects {
         return new Location(s.world.world, tmp[0], tmp[1], tmp[2]);
     }
 
+    private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
     private Location voxel(Structure s, int i, float ox, float oy, float oz) {
         return at(s, s.vx[i] + 0.5f + ox, s.vy[i] + 0.5f + oy, s.vz[i] + 0.5f + oz);
     }
@@ -265,7 +267,10 @@ public final class Effects {
         int samples = Math.min(4, s.n);
         for (int k = 0; k < samples; k++) {
             int i = r.nextInt(s.n);
-            Location l = voxel(s, i, 0, -0.3f, 0);
+            Location l = outside(s, i);
+            if (l == null) {
+                continue;
+            }
             Block b = l.getBlock();
             Material m = b.getType();
             if (m == Material.LAVA) {
@@ -301,6 +306,18 @@ public final class Effects {
             }
         }
         return false;
+    }
+
+    private Location outside(Structure s, int i) {
+        if (!s.pocketed(s.vx[i], s.vy[i] + 1, s.vz[i])) {
+            return voxel(s, i, 0, -0.3f, 0);
+        }
+        for (int[] d : SIDES) {
+            if (!s.pocketed(s.vx[i] + d[0], s.vy[i], s.vz[i] + d[1])) {
+                return voxel(s, i, d[0], -0.3f, d[1]);
+            }
+        }
+        return null;
     }
 
     private void impact(Structure s, World w, float jolt, ThreadLocalRandom r) {
