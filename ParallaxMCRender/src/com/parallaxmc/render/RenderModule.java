@@ -63,6 +63,7 @@ public final class RenderModule implements RenderHooks {
     public final Goggles goggles;
     public final List<Extra> extras = new CopyOnWriteArrayList<>();
     public Editor editor;
+    private final Cracks cracks;
     private boolean displayMeasured;
 
     public RenderModule(Engine e, Plugin owner) {
@@ -70,6 +71,7 @@ public final class RenderModule implements RenderHooks {
         this.host = e.plugin;
         this.owner = owner;
         effects = new Effects(e);
+        cracks = new Cracks(e);
         renderer = new Renderer(e);
         Net.phantom = (lv, k) -> e.cells.phantom(lv.getWorld(), k);
         joints = new JointsView(e);
@@ -185,6 +187,11 @@ public final class RenderModule implements RenderHooks {
     @Override
     public void rebuilt(Structure old, Structure main, BitSet gone, short[] addAt, BlockState addState, double[] origin) {
         renderer.rebuilt(old, main, gone, addAt, addState, origin);
+    }
+
+    @Override
+    public void crack(Structure s, int voxel, int face, int stage) {
+        cracks.set(s, voxel, face, stage);
     }
 
     @Override

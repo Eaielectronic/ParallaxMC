@@ -50,6 +50,8 @@ public final class Mining implements Listener {
         int mismatch;
         Location crack;
         Location proxy;
+        Structure shape;
+        int face = -1;
         BlockData shown;
         int sent;
         final int source;
@@ -133,6 +135,9 @@ public final class Mining implements Listener {
         }
         if (!s.solid && perTick < 1f) {
             proxy(p, s, voxel, state, c, aim, m);
+            if (m.face < 0) {
+                m.face = face(s, voxel, aim, p);
+            }
         }
         m.progress += perTick * step;
         if (m.progress >= 1f || perTick >= 1f) {
@@ -149,6 +154,10 @@ public final class Mining implements Listener {
         if (stage != m.stage) {
             m.stage = stage;
             Location grid = aligned(s, voxel, c) ? new Location(w, Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2])) : null;
+            if (grid == null && !s.solid && m.face >= 0) {
+                m.shape = s;
+                plugin.engine.render.crack(s, voxel, m.face, stage);
+            }
             if (grid != null) {
                 m.crack = grid;
                 for (Player o : w.getPlayers()) {
@@ -271,8 +280,13 @@ public final class Mining implements Listener {
         });
     }
 
-    private static void clear(Player p, Session m) {
+    private void clear(Player p, Session m) {
         unproxy(p, m);
+        if (m.shape != null) {
+            plugin.engine.render.crack(m.shape, m.voxel, m.face, -1);
+            m.shape = null;
+        }
+        m.face = -1;
         if (m.crack != null) {
             for (Player o : m.crack.getWorld().getPlayers()) {
                 if (o.getLocation().distanceSquared(m.crack) < 1024) {
@@ -282,6 +296,25 @@ public final class Mining implements Listener {
             m.crack = null;
         }
         m.stage = -1;
+    }
+
+    private static int face(Structure s, int voxel, double[] aim, Player p) {
+        double[] l = new double[3];
+        if (aim != null) {
+            s.localGridOfWorld(aim[0], aim[1], aim[2], l);
+        } else {
+            Location eye = p.getEyeLocation();
+            s.localGridOfWorld(eye.getX(), eye.getY(), eye.getZ(), l);
+        }
+        double dx = l[0] - (s.vx[voxel] + 0.5), dy = l[1] - (s.vy[voxel] + 0.5), dz = l[2] - (s.vz[voxel] + 0.5);
+        double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+        if (ax >= ay && ax >= az) {
+            return dx > 0 ? 1 : 0;
+        }
+        if (ay >= az) {
+            return dy > 0 ? 3 : 2;
+        }
+        return dz > 0 ? 5 : 4;
     }
 
     private static boolean aligned(Structure s, int voxel, double[] c) {

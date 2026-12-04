@@ -46,6 +46,9 @@ public interface RenderHooks {
     default void restyled(Structure s) {
     }
 
+    default void crack(Structure s, int voxel, int face, int stage) {
+    }
+
     default void chunkLoaded(Player p, int cx, int cz) {
     }
 
