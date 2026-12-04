@@ -88,6 +88,15 @@ public final class Screens {
             if (!on && mc.gameMode != null) {
                 mc.gameMode.stopDestroyBlock();
             }
+            if (on && mc.player != null && mc.gameMode != null) {
+                net.minecraft.world.phys.HitResult hit = mc.hitResult;
+                if (hit instanceof net.minecraft.world.phys.BlockHitResult b && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                    mc.gameMode.startDestroyBlock(b.getBlockPos(), b.getDirection());
+                } else if (hit instanceof net.minecraft.world.phys.EntityHitResult e) {
+                    mc.gameMode.attack(mc.player, e.getEntity());
+                }
+                mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+            }
             System.out.println("rustdiag ATTACK " + on);
             return true;
         }
@@ -138,11 +147,6 @@ public final class Screens {
             if (hit instanceof net.minecraft.world.phys.BlockHitResult b && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                 mc.gameMode.continueDestroyBlock(b.getBlockPos(), b.getDirection());
                 mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
-            } else if (hit instanceof net.minecraft.world.phys.EntityHitResult e) {
-                if (attackTicks % 10 == 0) {
-                    mc.gameMode.attack(mc.player, e.getEntity());
-                    mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
-                }
             } else {
                 mc.gameMode.stopDestroyBlock();
             }

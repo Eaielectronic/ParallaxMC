@@ -45,12 +45,14 @@ trace:
   auto: false
 nopush: true
 players:
-  deck: auto
+  deck: move
   deck-spin: 0.3
   deck-speed: 4.0
   deck-calm-ticks: 30
   deck-mid-spin: 0.06
   deck-mid-speed: 0.6
+  deck-move-spin: 0.005
+  deck-move-speed: 0.02
   deck-turn-view: true
 menu:
   key: double-shift

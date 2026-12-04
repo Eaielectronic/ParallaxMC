@@ -83,6 +83,7 @@ import org.joml.Vector3f;
 
 public final class Commands implements TabExecutor {
     static final long REVEAL_TICKS = 8;
+    static final int MAX_MANY = 1000;
     final Host plugin;
 
     public static Engine plugin_engine;
@@ -137,6 +138,17 @@ public final class Commands implements TabExecutor {
                 if (p == null) return needPlayer(sender);
                 if (args.length < 2) {
                     sender.sendMessage(Lang.t("engine.commands.spawn_taille", String.join("|", Shapes.NAMES)));
+                    return true;
+                }
+                if (args[1].equalsIgnoreCase("block") || args[1].equalsIgnoreCase("bloc")) {
+                    Material mat = args.length > 2 ? Material.matchMaterial(args[2]) : null;
+                    if (mat == null || !mat.isBlock() || mat.isAir()) {
+                        sender.sendMessage(Lang.t("engine.commands.spawn_bloc_usage"));
+                        return true;
+                    }
+                    int count = Math.max(1, Math.min(MAX_MANY, args.length > 3 ? parseInt(args[3], 1) : 1));
+                    Structure s = showcases.many(p, mat, count);
+                    sender.sendMessage(Lang.t("engine.commands.objets_crees", count, mat.getKey().getKey(), s.id));
                     return true;
                 }
                 int size = args.length > 2 ? parseInt(args[2], 0) : 0;
@@ -630,7 +642,16 @@ public final class Commands implements TabExecutor {
                 if (s.startsWith(args[args.length - 1].toLowerCase(Locale.ROOT))) out.add(s);
             }
         } else if (args.length == 2 && args[0].equalsIgnoreCase("spawn")) {
+            if ("block".startsWith(args[1].toLowerCase(Locale.ROOT))) out.add("block");
             for (String s : Shapes.NAMES) if (s.startsWith(args[1].toLowerCase(Locale.ROOT))) out.add(s);
+            for (String s : Showcase.SHOWCASE) if (s.startsWith(args[1].toLowerCase(Locale.ROOT)) && !out.contains(s)) out.add(s);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("spawn") && args[1].equalsIgnoreCase("block")) {
+            String w = args[2].toLowerCase(Locale.ROOT);
+            for (Material m : Material.values()) {
+                if (!m.isLegacy() && m.isBlock() && !m.isAir() && m.getKey().getKey().startsWith(w)) out.add(m.getKey().getKey());
+            }
+        } else if (args.length == 4 && args[0].equalsIgnoreCase("spawn") && args[1].equalsIgnoreCase("block")) {
+            out.addAll(List.of("1", "10", "100"));
         } else if (args.length == 2 && args[0].equalsIgnoreCase("assemble")) {
             out.addAll(List.of("dynamic", "kinematic", "fixed", "flying", "wheel", "soft"));
         } else if (args.length == 2 && args[0].equalsIgnoreCase("tune")) {

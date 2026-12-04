@@ -25,7 +25,7 @@ import org.joml.Vector3f;
 
 public final class Deck {
     public enum Mode {
-        OFF, AUTO, AUTOMID, ALWAYS;
+        OFF, AUTO, AUTOMID, MOVE, ALWAYS;
 
         public static Mode parse(String s, Mode def) {
             if (s == null) {
@@ -34,7 +34,8 @@ public final class Deck {
             return switch (s.toLowerCase(Locale.ROOT)) {
                 case "non", "false", "off", "jamais", "never" -> OFF;
                 case "besoin", "auto", "needed", "necessaire", "nécessaire" -> AUTO;
-                case "automid", "mid", "bouge", "moving" -> AUTOMID;
+                case "automid", "mid" -> AUTOMID;
+                case "move", "bouge", "moving", "zero", "instant" -> MOVE;
                 case "toujours", "always", "true", "on", "oui" -> ALWAYS;
                 default -> def;
             };
@@ -51,11 +52,13 @@ public final class Deck {
     private final ShipSpace space;
     private final Walker.Controls controls = new Walker.Controls();
     private final Map<UUID, Mode> personal = new HashMap<>();
-    public Mode mode = Mode.AUTO;
+    public Mode mode = Mode.MOVE;
     public double roughSpin = 0.3;
     public double roughSpeed = 4.0;
     public double midSpin = 0.06;
     public double midSpeed = 0.6;
+    public double moveSpin = 0.005;
+    public double moveSpeed = 0.02;
     public int calmTicks = 30;
     public boolean turnView = true;
     public int boarded;
@@ -67,11 +70,13 @@ public final class Deck {
     }
 
     public void load(FileConfiguration c) {
-        mode = Mode.parse(c.getString("players.deck", "auto"), Mode.AUTO);
+        mode = Mode.parse(c.getString("players.deck", "move"), Mode.MOVE);
         roughSpin = c.getDouble("players.deck-spin", roughSpin);
         roughSpeed = c.getDouble("players.deck-speed", roughSpeed);
         midSpin = c.getDouble("players.deck-mid-spin", midSpin);
         midSpeed = c.getDouble("players.deck-mid-speed", midSpeed);
+        moveSpin = c.getDouble("players.deck-move-spin", moveSpin);
+        moveSpeed = c.getDouble("players.deck-move-speed", moveSpeed);
         calmTicks = c.getInt("players.deck-calm-ticks", calmTicks);
         turnView = c.getBoolean("players.deck-turn-view", turnView);
     }
@@ -138,11 +143,17 @@ public final class Deck {
     }
 
     public boolean rough(Structure s, Mode m) {
+        if (m == Mode.MOVE) {
+            return angSpeed(s) > moveSpin || linSpeed(s) > moveSpeed;
+        }
         boolean mid = m == Mode.AUTOMID;
         return angSpeed(s) > (mid ? midSpin : roughSpin) || linSpeed(s) > (mid ? midSpeed : roughSpeed);
     }
 
     public boolean calm(Structure s, Mode m) {
+        if (m == Mode.MOVE) {
+            return angSpeed(s) <= moveSpin && linSpeed(s) <= moveSpeed;
+        }
         boolean mid = m == Mode.AUTOMID;
         return angSpeed(s) < (mid ? midSpin : roughSpin) * 0.4 && linSpeed(s) < (mid ? midSpeed : roughSpeed) * 0.3;
     }
@@ -177,7 +188,7 @@ public final class Deck {
                 if (t.w != null && !t.manual && t.s.world == sw) {
                     if (m == Mode.OFF || t.s.solid) {
                         leave(p, t);
-                    } else if (m == Mode.AUTO || m == Mode.AUTOMID) {
+                    } else if (m == Mode.AUTO || m == Mode.AUTOMID || m == Mode.MOVE) {
                         t.calm = calm(t.s, m) && t.w.onGround ? t.calm + 1 : 0;
                         if (t.calm >= calmTicks) {
                             leave(p, t);
@@ -186,7 +197,7 @@ public final class Deck {
                 }
                 continue;
             }
-            if (m == Mode.OFF || !able(p)) {
+            if (m == Mode.OFF || !able(p) || !p.isOnGround()) {
                 continue;
             }
             Rider v = vis.peek(p);
@@ -201,7 +212,7 @@ public final class Deck {
     }
 
     private boolean eligible(Structure s, Mode m) {
-        if (!s.hasInfo || s.solid || s.n == 0) {
+        if (!s.hasInfo || s.solid || s.n == 0 || upY(s) < UPRIGHT) {
             return false;
         }
         if (s.kind == Structure.FIXED) {

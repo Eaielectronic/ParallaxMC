@@ -17,6 +17,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.craftbukkit.CraftWorld;
@@ -29,6 +31,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockDamageAbortEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.util.Vector;
 import org.joml.Quaternionf;
 
 public final class Mining implements Listener {
@@ -46,6 +49,9 @@ public final class Mining implements Listener {
         boolean locked;
         int mismatch;
         Location crack;
+        Location proxy;
+        BlockData shown;
+        int sent;
         final int source;
 
         Session(int source) {
@@ -70,6 +76,10 @@ public final class Mining implements Listener {
     }
 
     public void hit(Player p, Structure s, int voxel, boolean locked) {
+        hit(p, s, voxel, locked, null);
+    }
+
+    public void hit(Player p, Structure s, int voxel, boolean locked, double[] aim) {
         if (voxel < 0 || voxel >= s.n || !s.hasInfo) {
             return;
         }
@@ -121,6 +131,9 @@ public final class Mining implements Listener {
         if (perTick <= 0f) {
             return;
         }
+        if (!s.solid && perTick < 1f) {
+            proxy(p, s, voxel, state, c, aim, m);
+        }
         m.progress += perTick * step;
         if (m.progress >= 1f || perTick >= 1f) {
             finish(p, s, voxel, state, sp, level, pos, m);
@@ -147,6 +160,49 @@ public final class Mining implements Listener {
             if (grid == null || !s.solid) {
                 p.sendActionBar(Component.text(bar(m.progress), NamedTextColor.GRAY));
             }
+        }
+    }
+
+    private void proxy(Player p, Structure s, int voxel, BlockState state, double[] c, double[] at, Session m) {
+        World w = s.world.world;
+        Location eye = p.getEyeLocation();
+        Vector d = eye.getDirection();
+        boolean exact = aligned(s, voxel, c) && Math.abs(Math.abs(s.quat().w) - 1f) < 0.001f;
+        double x, y, z;
+        if (exact) {
+            x = c[0];
+            y = c[1];
+            z = c[2];
+        } else {
+            double[] h = at != null ? at : c;
+            double back = at != null ? 0.05 : 0.55;
+            x = h[0] - d.getX() * back;
+            y = h[1] - d.getY() * back;
+            z = h[2] - d.getZ() * back;
+        }
+        Location cell = new Location(w, Math.floor(x), Math.floor(y), Math.floor(z));
+        if (cell.equals(m.proxy)) {
+            return;
+        }
+        org.bukkit.block.Block b = cell.getBlock();
+        boolean free = b.getCollisionShape().getBoundingBoxes().isEmpty() && !p.getBoundingBox().overlaps(cell.toVector(), cell.toVector().add(new Vector(1, 1, 1)));
+        unproxy(p, m);
+        if (!free) {
+            return;
+        }
+        m.proxy = cell;
+        m.locked = true;
+        m.shown = exact ? CraftBlockData.createData(state) : Material.BARRIER.createBlockData();
+        m.sent = Bukkit.getCurrentTick();
+        p.sendBlockChange(cell, m.shown);
+    }
+
+    private static void unproxy(Player p, Session m) {
+        if (m.proxy != null) {
+            if (m.proxy.getWorld() == p.getWorld()) {
+                p.sendBlockChange(m.proxy, m.proxy.getBlock().getBlockData());
+            }
+            m.proxy = null;
         }
     }
 
@@ -180,7 +236,7 @@ public final class Mining implements Listener {
     @EventHandler
     public void onAbort(BlockDamageAbortEvent e) {
         Session m = sessions.get(e.getPlayer().getUniqueId());
-        if (m != null && m.locked) {
+        if (m != null && m.locked && m.proxy == null) {
             forget(e.getPlayer());
         }
     }
@@ -198,6 +254,13 @@ public final class Mining implements Listener {
         sessions.entrySet().removeIf(en -> {
             Session m = en.getValue();
             if (now - m.last <= (m.locked ? HOLD_IDLE : CLICK_IDLE)) {
+                if (m.proxy != null && now - m.sent >= 2) {
+                    Player p = Bukkit.getPlayer(en.getKey());
+                    if (p != null && m.proxy.getWorld() == p.getWorld()) {
+                        m.sent = now;
+                        p.sendBlockChange(m.proxy, m.shown);
+                    }
+                }
                 return false;
             }
             Player p = Bukkit.getPlayer(en.getKey());
@@ -209,6 +272,7 @@ public final class Mining implements Listener {
     }
 
     private static void clear(Player p, Session m) {
+        unproxy(p, m);
         if (m.crack != null) {
             for (Player o : m.crack.getWorld().getPlayers()) {
                 if (o.getLocation().distanceSquared(m.crack) < 1024) {

@@ -125,7 +125,7 @@ public final class Interact implements Listener {
         }
         if (!p.isSneaking() && Mining.survival(p)) {
             if (Perms.build(p)) {
-                plugin.mining.hit(p, h.s, h.voxel);
+                plugin.mining.hit(p, h.s, h.voxel, false, h.world);
             }
             return true;
         }
@@ -207,7 +207,7 @@ public final class Interact implements Listener {
         if (!s.world.bodies.containsKey(s.id) || e().yard == null || cooldown(lastRight, p, 180)) {
             return;
         }
-        if (!p.isSneaking() && s.kind == Structure.DYNAMIC && BlockShapes.isSeat(s.states[ht.voxel()])) {
+        if (seatClick(p, s, ht.voxel())) {
             if (!e().vertex.sitting(p)) {
                 sit(p, s);
             }
@@ -258,7 +258,11 @@ public final class Interact implements Listener {
     }
 
     public static boolean sitsInstead(Player p, Pick.Hit h) {
-        return !p.isSneaking() && h.s.kind == Structure.DYNAMIC && BlockShapes.isSeat(h.s.states[h.voxel]);
+        return seatClick(p, h.s, h.voxel);
+    }
+
+    private static boolean seatClick(Player p, Structure s, int voxel) {
+        return !p.isSneaking() && p.getInventory().getItemInMainHand().getType().isAir() && s.kind == Structure.DYNAMIC && BlockShapes.isSeat(s.states[voxel]);
     }
 
     private static BlockState orient(BlockState st, Structure s, Player p) {
@@ -376,7 +380,7 @@ public final class Interact implements Listener {
                 }
                 ItemStack held = ev.getItem();
                 boolean placing = p.isSneaking() && held != null && held.getType().isBlock() && !held.getType().isAir();
-                if (vi >= 0 && !placing && !special(held) && e().yard.placement.interactive(solid, vi, held) && !(BlockShapes.isSeat(solid.states[vi]) && !p.isSneaking() && solid.kind == Structure.DYNAMIC)) {
+                if (vi >= 0 && !placing && !special(held) && e().yard.placement.interactive(solid, vi, held) && !seatClick(p, solid, vi)) {
                     ev.setCancelled(true);
                     if (!cooldown(lastRight, p, 180)) {
                         Vector3f n = solid.quat().conjugate().transform(new Vector3f(ev.getBlockFace().getModX(), ev.getBlockFace().getModY(), ev.getBlockFace().getModZ()));
@@ -446,7 +450,7 @@ public final class Interact implements Listener {
                 Bukkit.getScheduler().runTask(plugin, Lang.bind(p, () -> {
                     if (!left(p) && ht.s().world.bodies.containsKey(ht.s().id) && !p.isSneaking() && Perms.build(p)) {
                         if (Mining.survival(p)) {
-                            plugin.mining.hit(p, ht.s(), ht.voxel());
+                            plugin.mining.hit(p, ht.s(), ht.voxel(), false, ht.at());
                         } else if (p.getGameMode() == GameMode.CREATIVE && !cooldown(lastLeft, p, 200)) {
                             e().breakVoxel(p, ht.s(), ht.voxel());
                         }
@@ -490,16 +494,16 @@ public final class Interact implements Listener {
                 p.sendActionBar(Component.text(Lang.f("engine.interact.bruleur_air_chaud", Math.round(lv * 100), Math.round(s.aero.amount()), s.aero.capacity()), NamedTextColor.GOLD));
                 return;
             }
-            if (e().vertex.sitting(p)) {
+            if (e().vertex.sitting(p) || !p.getInventory().getItemInMainHand().getType().isAir()) {
                 return;
             }
-            if (s.vehicle == null && !e().joints.hasDrive(s) && s.seatCount() == 0) {
-                if (!e().vertex.seated(p) && p.getInventory().getItemInMainHand().getType().isAir() && !e().vertex.embark(p, s)) {
-                    p.sendActionBar(Component.text(Lang.t("engine.interact.tiens_toi_sur_pont_pour"), NamedTextColor.GRAY));
-                }
+            if (h != null && seatClick(p, s, h.voxel) || s.seatCount() == 0 && (s.vehicle != null || e().joints.hasDrive(s))) {
+                sit(p, s);
                 return;
             }
-            sit(p, s);
+            if (!e().vertex.seated(p) && !e().vertex.embark(p, s)) {
+                p.sendActionBar(Component.text(Lang.t("engine.interact.tiens_toi_sur_pont_pour"), NamedTextColor.GRAY));
+            }
         }));
     }
 

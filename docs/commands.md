@@ -51,7 +51,7 @@ How to read the tables:
 
 | Sub-command | Who | Arguments | What it does |
 |---|---|---|---|
-| `spawn` | player | `<shape> [size]` | Creates a ready-made shape in front of you. The shapes and their size ranges are below. |
+| `spawn` | player | `<shape> [size]` or `block <block> [count]` | Creates a ready-made shape in front of you. The shapes and their size ranges are below. |
 | `assemble` | player | `[mode]` | Turns a build into a structure. With no selection, it uses the block you aim at and everything connected to it. With `pos1` and `pos2` set in the same world, it assembles the box between them (up to 200 000 blocks). The modes are below. |
 | `disassemble` | player | `[id] [force]` | Puts a structure back as real blocks, rounded to the nearest quarter turn. It's refused when the structure is tilted more than 12 degrees, unless you add `force`. Target cells holding a block other than air or water get skipped, and the blocks in those cells are lost. |
 | `remove` | player or console | `[id]` | Deletes a structure. |
@@ -95,6 +95,8 @@ A size of `0`, or no size, gives the default. Shapes with a size range clamp the
 | `carousel` | 2-15 (6) | | |
 
 Shapes with no size range (`plane`, `glider`, `helico`, `drone`, `rocket`, `sub`) have a fixed design. `spawn` also takes the showcase vehicles: `car`, `truck`, `kart`, `bus`, `tank`, `monster`, `windmill`, `pendulum`, `door`, `ferris`, `chainbridge`, `seesaw`, `bowling`, `jenga`, `stress` and `rain`.
+
+`spawn block <block> [count]` creates that many separate one-block physical objects of any block, in a grid in front of you. For example `spawn block chest 100` creates 100 chests. Tab completion lists the block names. The count goes up to 1000.
 
 A few shapes move on their own. `platform` goes back and forth along X, `elevator` goes up and down along Y, and `carousel` turns slowly.
 
@@ -232,7 +234,7 @@ Booleans are read with `Boolean.parseBoolean`. So `true` turns a setting on, and
 | Form | What it does |
 |---|---|
 | `deck` | Toggles deck mode for you. You walk on the structure you're standing on, or the nearest one, or you get off. |
-| `deck off\|auto\|automid\|always` | Sets your deck mode. `off` is never, `auto` is only when the structure moves a lot, `automid` is as soon as it moves a little, `always` is always. |
+| `deck off\|auto\|automid\|move\|always` | Sets your deck mode. `off` is never, `auto` is only when the structure moves a lot, `automid` is as soon as it moves a little, `move` is as soon as it moves at all (zero tolerance, the default), `always` is always. |
 | `deck default` | Goes back to the server setting. |
 | `deck global <mode>` | Sets the server default and saves it to `config.yml`. Needs `parallaxmc.admin`. |
 | `deck info` | Shows the server mode, your mode, and how many boardings and exits were counted. |

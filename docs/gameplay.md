@@ -181,18 +181,19 @@ If a player still ends up inside a structure, the server pushes them out, prefer
 A player standing on a moving structure can be carried in one of two ways:
 
 - Collision boxes. The structure carries you through the collision boxes the server puts around you. You walk freely with your own client, and a slope is just a staircase of boxes.
-- Deck mode, which is used automatically when a structure moves or turns fast enough (the `auto` default). You become a passenger of an invisible seat, and the server moves that seat across the real block shapes of the structure. Walking feels close to vanilla: acceleration, friction, jumping, 0.6 block steps. Slopes and steps are real collisions.
+- Deck mode, which is used automatically when a structure moves or turns as soon as it moves (the `move` default). You become a passenger of an invisible seat, and the server moves that seat across the real block shapes of the structure. Walking feels close to vanilla: acceleration, friction, jumping, 0.6 block steps. Slopes and steps are real collisions.
 
 Modes:
 
 - `off`: never use deck mode.
-- `auto`: use deck mode only when the structure moves a lot. That's balloons, airships, fast boats, moving platforms. The structure counts as rough when it turns faster than `players.deck-spin` (0.3 rad/s) or moves faster than `players.deck-speed` (4 blocks/s). You leave the deck after `players.deck-calm-ticks` once the structure turns slower than 40% of the spin threshold and moves slower than 30% of the speed threshold. Slow boats and still structures keep the collision boxes. A tilted structure that doesn't move keeps the collision boxes too, which already handle slopes. This is the server default.
+- `auto`: use deck mode only when the structure moves a lot. That's balloons, airships, fast boats, moving platforms. The structure counts as rough when it turns faster than `players.deck-spin` (0.3 rad/s) or moves faster than `players.deck-speed` (4 blocks/s). You leave the deck after `players.deck-calm-ticks` once the structure turns slower than 40% of the spin threshold and moves slower than 30% of the speed threshold. Slow boats and still structures keep the collision boxes. A tilted structure that doesn't move keeps the collision boxes too, which already handle slopes.
 - `automid`: use deck mode as soon as the structure moves a little. The structure counts as rough when it turns faster than `players.deck-mid-spin` (0.06 rad/s) or moves faster than `players.deck-mid-speed` (0.6 blocks/s). You leave the deck after `players.deck-calm-ticks` once the structure turns slower than 40% of the mid spin threshold and moves slower than 30% of the mid speed threshold.
+- `move`: zero tolerance, deck mode as soon as the structure moves at all. The structure counts as moving when it turns faster than `players.deck-move-spin` (0.005 rad/s) or moves faster than `players.deck-move-speed` (0.02 blocks/s). You leave the deck after `players.deck-calm-ticks` once it is back under both values. This is the server default.
 - `always`: use deck mode on any moving structure.
 
 Structures that are still, or that rest as solid blocks, keep the collision boxes. Those feel exactly like vanilla blocks.
 
-A `fixed` structure, such as a house set on a slope, only gets deck mode with `always`. In `auto` and `automid`, it keeps the collision boxes.
+A `fixed` structure, such as a house set on a slope, only gets deck mode with `always`. In `auto`, `automid` and `move`, it keeps the collision boxes.
 
 Set your own mode with `/parallax deck <mode>`. An operator sets the server default with `/parallax deck global <mode>`.
 
@@ -202,7 +203,7 @@ Boarding and leaving:
 
 - You can board under a low ceiling, in a room two blocks high.
 - You leave the deck by walking or jumping off the edge. As soon as no part of the structure is under you, you're released where you are, with the structure's speed. No teleport involved. Stepping onto world ground releases you too, with no hover.
-- In `auto` and `automid` modes, you're released after `players.deck-calm-ticks` once the structure is calm. You only hover a moment when you're released standing on the structure itself, while the collision boxes arrive.
+- In `auto`, `automid` and `move` modes, you're released after `players.deck-calm-ticks` once the structure is calm. You only hover a moment when you're released standing on the structure itself, while the collision boxes arrive.
 - In creative, or anywhere flight is allowed, a double jump on a deck starts you flying.
 - Any teleport (a command, `/spawn`, `/home`, a portal) takes you off the deck first. So teleports always work.
 - Other players see you standing and walking, not sitting.

@@ -54,6 +54,26 @@ public final class Showcase {
         return s;
     }
 
+    Structure many(Player p, Material mat, int count) {
+        SimWorld sw = commands.e().world(p.getWorld());
+        Location l = p.getLocation();
+        Vector f = l.getDirection().setY(0);
+        if (f.lengthSquared() < 1e-6) f = new Vector(0, 0, 1);
+        f.normalize();
+        int side = (int) Math.ceil(Math.sqrt(count));
+        double ox = Math.floor(l.getX() + f.getX() * (side + 3) - side);
+        double oz = Math.floor(l.getZ() + f.getZ() * (side + 3) - side);
+        double oy = Math.floor(l.getY()) + 1;
+        String name = mat.getKey().getKey();
+        Structure first = null;
+        for (int i = 0; i < count; i++) {
+            int layer = i / (side * side), at = i % (side * side);
+            Structure st = part(sw, name, Structure.DYNAMIC, 0, List.<int[]>of(new int[] {0, 0, 0, 0}), new Material[] {mat}, ox + (at % side) * 2, oy + layer * 2, oz + (at / side) * 2);
+            if (first == null) first = st;
+        }
+        return first;
+    }
+
     Structure vehicle(SimWorld sw, String name, List<int[]> body, Material[] mats, double ox, double oy, double oz, int[][] wheels, int size, double axleY, float speed) {
         Structure chassis = part(sw, name, Structure.DYNAMIC, 0, body, mats, ox, oy, oz);
         if (name.equals("kart")) {

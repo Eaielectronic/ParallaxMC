@@ -85,12 +85,14 @@ Deck mode lets a player walk on a moving structure with real block collisions, i
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `players.deck` | string | `auto` | The server default: `off`, `auto` (only when a structure moves a lot), `automid` (as soon as it moves a little), or `always` (on any moving structure). |
+| `players.deck` | string | `move` | The server default: `off`, `auto` (only when a structure moves a lot), `automid` (as soon as it moves a little), `move` (as soon as it moves at all, zero tolerance), or `always` (on any moving structure). |
 | `players.deck-spin` | float | `0.3` | Angular speed, in rad/s, above which a structure is rough in `auto`. |
 | `players.deck-speed` | float | `4.0` | Linear speed, in blocks/s, above which a structure is rough in `auto`. |
 | `players.deck-mid-spin` | number | `0.06` | Angular speed, in rad/s, above which a structure is rough in `automid`. |
 | `players.deck-mid-speed` | number | `0.6` | Linear speed, in blocks/s, above which a structure is rough in `automid`. |
-| `players.deck-calm-ticks` | int | `30` | Ticks of calm before a player leaves the deck in `auto` and `automid` modes. |
+| `players.deck-move-spin` | number | `0.005` | Angular speed, in rad/s, above which a structure counts as moving in `move`. |
+| `players.deck-move-speed` | number | `0.02` | Linear speed, in blocks/s, above which a structure counts as moving in `move`. |
+| `players.deck-calm-ticks` | int | `30` | Ticks of calm before a player leaves the deck in `auto`, `automid` and `move` modes. |
 | `players.deck-turn-view` | bool | `true` | The player's view follows the heading changes of the deck. |
 
 ## Wind (`wind.*`) and aerodynamics (`aero.*`)

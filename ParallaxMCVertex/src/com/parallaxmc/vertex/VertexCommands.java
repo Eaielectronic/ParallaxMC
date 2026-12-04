@@ -36,7 +36,7 @@ public final class VertexCommands {
 
     public void register(Registry r) {
         r.command(this::pilot, null, "pilot");
-        r.completed(this::pont, a -> a.length == 2 ? List.of("off", "auto", "automid", "always", "default", "global", "info") : a.length == 3 && a[1].equalsIgnoreCase("global") ? List.of("off", "auto", "automid", "always") : List.of(), null, "deck", "pont");
+        r.completed(this::pont, a -> a.length == 2 ? List.of("off", "auto", "automid", "move", "always", "default", "global", "info") : a.length == 3 && a[1].equalsIgnoreCase("global") ? List.of("off", "auto", "automid", "move", "always") : List.of(), null, "deck", "pont");
         r.command(this::seat, null, "seat", "sit");
         r.command(this::trace, "engine.commands.trace_all_off_journal_par", "trace");
         r.command(this::garde, null, "guard", "garde");
@@ -127,7 +127,7 @@ public final class VertexCommands {
                 sender.sendMessage(Lang.t("vertex.vertexcommands.mode_pont_serveur", m.label()));
             } else {
                 deck.setPersonal(p, m);
-                sender.sendMessage(Lang.t("vertex.vertexcommands.ton_mode_pont", m.label(), (m == Deck.Mode.AUTO ? Lang.t("vertex.vertexcommands.passager_seulement_quand_structure_penche") : m == Deck.Mode.AUTOMID ? Lang.t("vertex.vertexcommands.passager_des_que_structure_bouge") : m == Deck.Mode.ALWAYS ? Lang.t("vertex.vertexcommands.passager_sur_toute_structure_mouvement") : Lang.t("vertex.vertexcommands.boites_collision_seules"))));
+                sender.sendMessage(Lang.t("vertex.vertexcommands.ton_mode_pont", m.label(), (m == Deck.Mode.AUTO ? Lang.t("vertex.vertexcommands.passager_seulement_quand_structure_penche") : m == Deck.Mode.AUTOMID ? Lang.t("vertex.vertexcommands.passager_des_que_structure_bouge") : m == Deck.Mode.MOVE ? Lang.t("vertex.vertexcommands.passager_au_moindre_mouvement") : m == Deck.Mode.ALWAYS ? Lang.t("vertex.vertexcommands.passager_sur_toute_structure_mouvement") : Lang.t("vertex.vertexcommands.boites_collision_seules"))));
             }
             return true;
         }
