@@ -63,6 +63,17 @@ Both thresholds have an 8 block margin. That way a structure doesn't flip betwee
 
 Structures beyond `render.view-distance` aren't sent to a player at all. They get removed from that player's view once they're more than 8 blocks past the view distance.
 
+## Many objects at rest
+
+Lots of small objects, for example `/parallax spawn block chest 1000`, cost very little once they rest:
+
+- A terrain section is only sent again to the physics engine when its collision content really changed. Before, every block update near a pile of objects re-sent identical sections, and each one woke up every object around it, so piles kept waking up in waves.
+- When a section does change, only the objects that touch it wake up.
+- Minecarts, entities carried by structures, and blocks cut out of the world by an assembly are looked up through a coarse spatial grid built once per tick, instead of one search per structure.
+- The watertight check skips structures that are nowhere near water.
+
+With 1000 resting chests next to a player, the physics step takes about 5 ms and the plugin's share of the main thread about 3.5 ms per tick.
+
 ## Per-player graphics quality
 
 Each player picks one of three levels on the Graphics page of the menu. The choice is saved per player, and it only changes that player's view.
