@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.BlockShapes;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Lang;
@@ -27,7 +28,6 @@ import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
@@ -142,7 +142,7 @@ public final class Editor {
     }
 
     private static int nextId(World w) {
-        return Bukkit.getUnsafe().nextEntityId(w);
+        return Kinds.nextId(w);
     }
 
     public void tick(int tick) {
@@ -272,7 +272,7 @@ public final class Editor {
             g.id = nextId(p.getWorld());
         }
         if (!g.shown) {
-            out.add(Net.spawn(g.id, EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+            out.add(Net.spawn(g.id, Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
             g.shown = true;
             g.state = null;
         } else {
@@ -302,7 +302,7 @@ public final class Editor {
                 g.id2 = nextId(p.getWorld());
             }
             if (!g.shown2) {
-                out.add(Net.spawn(g.id2, EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                out.add(Net.spawn(g.id2, Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                 g.shown2 = true;
                 g.state2 = null;
             } else {
@@ -335,7 +335,7 @@ public final class Editor {
             }
             boolean fresh = !g.shown3;
             if (fresh) {
-                out.add(Net.spawn(g.id3, EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                out.add(Net.spawn(g.id3, Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                 g.shown3 = true;
             } else {
                 out.add(Net.teleport(g.id3, s.px, s.py, s.pz));
@@ -423,12 +423,12 @@ public final class Editor {
             ov.top = EditorShapes.top(s);
             for (int i = 0; i < ov.ids.length; i++) {
                 ov.ids[i] = nextId(p.getWorld());
-                out.add(Net.spawn(ov.ids[i], EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                out.add(Net.spawn(ov.ids[i], Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                 out.add(Net.data(ov.ids[i], EditorShapes.shapeData(ov.shapes.get(i), ov.q, true)));
             }
             ov.label = nextId(p.getWorld());
             ov.text = EditorShapes.label(s, full);
-            out.add(Net.spawn(ov.label, EntityTypes.TEXT_DISPLAY, s.px, s.py + ov.top, s.pz));
+            out.add(Net.spawn(ov.label, Kinds.TEXT_DISPLAY, s.px, s.py + ov.top, s.pz));
             out.add(Net.data(ov.label, EditorShapes.labelData(ov.text, 0.9f)));
             return;
         }
@@ -542,7 +542,7 @@ public final class Editor {
                 Frame out = new Frame();
                 for (int i = from; i < to; i++) {
                     int[] c = cells.get(i);
-                    out.add(Net.spawn(ids[i], EntityTypes.BLOCK_DISPLAY, c[0], c[1], c[2]));
+                    out.add(Net.spawn(ids[i], Kinds.BLOCK_DISPLAY, c[0], c[1], c[2]));
                     out.add(Net.data(ids[i], EditorShapes.worldCube(glass, c[3], 0.2f, 0, true)));
                 }
                 Net.send(Net.handle(p), out);
@@ -560,7 +560,7 @@ public final class Editor {
         }
         double cx = sx / blocks.size(), cz = sz / blocks.size();
         int label = ids[ids.length - 1];
-        Net.send(Net.handle(p), List.of(Net.spawn(label, EntityTypes.TEXT_DISPLAY, cx, maxY + 1.6, cz), Net.data(label, EditorShapes.labelData(summary + "\n" + Lang.raw("render.editor.legend"), 1f))));
+        Net.send(Net.handle(p), List.of(Net.spawn(label, Kinds.TEXT_DISPLAY, cx, maxY + 1.6, cz), Net.data(label, EditorShapes.labelData(summary + "\n" + Lang.raw("render.editor.legend"), 1f))));
         p.playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.8f, 1.4f);
         later(waves + 140, () -> {
             if (g.previewGen != gen || !p.isOnline()) {
@@ -625,7 +625,7 @@ public final class Editor {
         Frame spawn = new Frame();
         for (int i = 0; i < ids.length; i++) {
             int[] c = shown.get(i);
-            spawn.add(Net.spawn(ids[i], EntityTypes.BLOCK_DISPLAY, c[0], c[1], c[2]));
+            spawn.add(Net.spawn(ids[i], Kinds.BLOCK_DISPLAY, c[0], c[1], c[2]));
             spawn.add(Net.data(ids[i], EditorShapes.worldCube(st, glow, 1.18f, 0, true)));
         }
         for (Player p : viewers) {

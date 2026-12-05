@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Lang;
@@ -22,7 +23,6 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Level;
 import net.minecraft.world.entity.Display;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -317,7 +317,7 @@ public final class RenderModule implements RenderHooks {
         }
         Quaternionf q = new Quaternionf().rotateY(0.3f);
         for (int i = 0; i < 2000; i++) {
-            Net.spawn(1, EntityTypes.BLOCK_DISPLAY, i, 0, 0);
+            Net.spawn(1, Kinds.BLOCK_DISPLAY, i, 0, 0);
             Net.data(1, Net.blockDisplay(Shapes.state(Material.STONE), q.transform(new Vector3f(1, 2, 3)), q, 1, 2f));
             Net.teleport(1, i, 0, 0);
             Net.data(1, Net.rotation(new Vector3f(), q));
@@ -329,9 +329,9 @@ public final class RenderModule implements RenderHooks {
     public void measureDisplay(SimWorld sw) {
         displayMeasured = true;
         try {
-            Display.ItemDisplay veh = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, sw.level);
+            Display.ItemDisplay veh = new Display.ItemDisplay(Kinds.ITEM_DISPLAY, sw.level);
             veh.setPos(0.5, 100.0, 0.5);
-            Display.BlockDisplay bd = new Display.BlockDisplay(EntityTypes.BLOCK_DISPLAY, sw.level);
+            Display.BlockDisplay bd = new Display.BlockDisplay(Kinds.BLOCK_DISPLAY, sw.level);
             bd.setPos(0.5, 100.0, 0.5);
             bd.startRiding(veh, true, false);
             veh.positionRider(bd);

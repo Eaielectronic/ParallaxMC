@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.Orient;
 import com.parallaxmc.engine.Structure;
@@ -13,7 +14,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
@@ -27,7 +27,7 @@ final class Relays {
     final Map<Integer, Long2LongOpenHashMap> byPlot = new HashMap<>();
 
     boolean wire(Structure s, int i) {
-        return s.states[i].getBlock() instanceof RedstoneWireBlock;
+        return BlockCompat.wire(s.states[i]);
     }
 
     int relayPower(ServerLevel level, BlockPos src) {

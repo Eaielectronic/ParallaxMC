@@ -1,5 +1,6 @@
 package com.parallaxmc.engine;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.model.Models;
 import com.parallaxmc.engine.nms.Frame;
 import com.parallaxmc.engine.physics.Aero;
@@ -27,7 +28,6 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import org.bukkit.Bukkit;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -195,7 +195,7 @@ public final class Structure {
             mats[i] = (byte) Mats.of(states.get(i).getBukkitMaterial());
             occupied.add(key(v[0], v[1], v[2]));
         }
-        rootId = reuseRoot >= 0 ? reuseRoot : Bukkit.getUnsafe().nextEntityId(world.world);
+        rootId = reuseRoot >= 0 ? reuseRoot : Kinds.nextId(world.world);
         pocket = Pocket.compute(occupied, n, vx, vy, vz, bounds(0));
         vehicle = Vehicle.scan(this.states);
         attach.addAll(extra);
@@ -436,12 +436,12 @@ public final class Structure {
         for (int i = 0; i < visible.length; i++) {
             visible[i] = units.get(i);
             long rk = key(vx[visible[i]], vy[visible[i]], vz[visible[i]]);
-            displayIds[i] = reuse != null && reuse.containsKey(rk) ? reuse.get(rk) : Bukkit.getUnsafe().nextEntityId(world.world);
+            displayIds[i] = reuse != null && reuse.containsKey(rk) ? reuse.get(rk) : Kinds.nextId(world.world);
         }
         parts = ps.toArray(new DisplayPart[0]);
         riderIds = Arrays.copyOf(displayIds, displayIds.length + parts.length);
         for (int i = 0; i < parts.length; i++) {
-            parts[i].id = Bukkit.getUnsafe().nextEntityId(world.world);
+            parts[i].id = Kinds.nextId(world.world);
             riderIds[displayIds.length + i] = parts[i].id;
         }
         allIds = Arrays.copyOf(riderIds, riderIds.length + 1);

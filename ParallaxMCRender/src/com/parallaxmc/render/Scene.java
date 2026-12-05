@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.nms.Frame;
 import com.parallaxmc.engine.nms.Meta;
 import com.parallaxmc.engine.nms.Net;
@@ -81,7 +82,7 @@ public final class Scene {
         types = kinds.toArray(new EntityType<?>[0]);
         full = new ArrayList<>(states);
         for (int i = 0; i < n; i++) {
-            ids[i] = Bukkit.getUnsafe().nextEntityId(world);
+            ids[i] = Kinds.nextId(world);
         }
         pending.clear();
     }

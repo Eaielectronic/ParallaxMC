@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.WorldBlocks;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Lang;
@@ -24,7 +25,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -106,7 +106,7 @@ public final class Shadows implements Listener {
         if (b instanceof BaseRailBlock) {
             return st.hasProperty(BlockStateProperties.WATERLOGGED) ? st.setValue(BlockStateProperties.WATERLOGGED, false) : st;
         }
-        if (b instanceof SlimeBlock || b instanceof HoneyBlock || b instanceof HayBlock || b instanceof MagmaBlock || b instanceof AbstractBedBlock || b instanceof CampfireBlock || b instanceof SoulSandBlock) {
+        if (b instanceof SlimeBlock || b instanceof HoneyBlock || b instanceof HayBlock || b instanceof MagmaBlock || BlockCompat.bed(b) || b instanceof CampfireBlock || b instanceof SoulSandBlock) {
             return st.hasProperty(BlockStateProperties.WATERLOGGED) ? st.setValue(BlockStateProperties.WATERLOGGED, false) : st;
         }
         if (st.is(Blocks.ICE) || st.is(Blocks.FROSTED_ICE) || st.is(Blocks.PACKED_ICE)) {

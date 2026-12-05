@@ -1,5 +1,6 @@
 package com.parallaxmc.vertex.nms;
 
+import com.parallaxmc.engine.nms.compat.Moves;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -20,7 +21,6 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerPlayerConnection;
-import net.minecraft.world.entity.PositionPath;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
@@ -106,7 +106,7 @@ public final class DeckSync {
 
     public static Packet<ClientGamePacketListener> position(Player p, double x, double y, double z, boolean onGround) {
         ServerPlayer sp = handle(p);
-        ClientboundEntityPositionSyncPacket pk = new ClientboundEntityPositionSyncPacket(sp.getId(), PositionPath.of(new Vec3(x, y, z)), sp.getYRot(), sp.getXRot(), onGround);
+        ClientboundEntityPositionSyncPacket pk = Moves.sync(sp.getId(), x, y, z, sp.getYRot(), sp.getXRot(), onGround);
         if (OURS.size() > 4096) {
             OURS.clear();
         }
@@ -131,7 +131,7 @@ public final class DeckSync {
         } catch (Throwable ignored) {
         }
         for (ServerPlayerConnection c : te.seenBy) {
-            c.send(new ClientboundEntityPositionSyncPacket(sp.getId(), PositionPath.of(at), sp.getYRot(), sp.getXRot(), sp.onGround()));
+            c.send(Moves.sync(sp.getId(), at.x, at.y, at.z, sp.getYRot(), sp.getXRot(), sp.onGround()));
         }
     }
 

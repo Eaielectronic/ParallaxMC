@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.machines.Glue;
@@ -11,7 +12,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -137,9 +137,9 @@ public final class GlueView {
             {0, 0, 0, 0, 0, dz}, {dx, 0, 0, 0, 0, dz}, {0, dy, 0, 0, 0, dz}, {dx, dy, 0, 0, 0, dz},
         };
         for (float[] k : e) {
-            int id = Bukkit.getUnsafe().nextEntityId(w);
+            int id = Kinds.nextId(w);
             ids.add(id);
-            out.add(Net.spawn(id, EntityTypes.BLOCK_DISPLAY, r.x0(), r.y0(), r.z0()));
+            out.add(Net.spawn(id, Kinds.BLOCK_DISPLAY, r.x0(), r.y0(), r.z0()));
             Meta v = new Meta();
             v.put(Net.BLOCK, st);
             v.put(Net.FLAGS, (byte) 0x40);

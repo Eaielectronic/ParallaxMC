@@ -15,4 +15,5 @@ case "${1:-full}" in
   channel) echo "$CHANNEL" ;;
   version) echo "$VERSION" ;;
   minecraft) get minecraft ;;
+  targets) echo "$(get minecraft) $(get minecraft-compat | tr ',' ' ')" | xargs ;;
 esac

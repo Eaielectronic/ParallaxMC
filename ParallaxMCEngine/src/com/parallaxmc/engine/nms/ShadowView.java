@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.nms;
 
+import com.parallaxmc.engine.nms.compat.Packets;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -128,7 +129,7 @@ public final class ShadowView {
             });
         } else if (msg instanceof ClientboundLevelChunkWithLightPacket chunk) {
             Long2ObjectOpenHashMap<LongArrayList> byChunk = s.chunks.get(level);
-            LongArrayList list = byChunk == null ? null : byChunk.get(ChunkPos.pack(chunk.x(), chunk.z()));
+            LongArrayList list = byChunk == null ? null : byChunk.get(ChunkPos.pack(Packets.chunkX(chunk), Packets.chunkZ(chunk)));
             if (list != null) {
                 for (int i = 0; i < list.size(); i++) {
                     BlockState t = cells.get(list.getLong(i)).truth();

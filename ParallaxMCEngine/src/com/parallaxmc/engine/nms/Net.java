@@ -1,5 +1,8 @@
 package com.parallaxmc.engine.nms;
 
+import com.parallaxmc.engine.nms.compat.Packets;
+import com.parallaxmc.engine.nms.compat.Attrs;
+import com.parallaxmc.engine.nms.compat.Moves;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectOpenHashMap;
 import java.lang.invoke.MethodHandles;
@@ -29,11 +32,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
-import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
-import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
-import net.minecraft.network.protocol.game.ClientboundOpenSignEditorPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
@@ -42,7 +41,7 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
-import net.minecraft.network.protocol.game.VecDelta;
+import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData.DataValue;
 import net.minecraft.server.level.ServerLevel;
@@ -50,13 +49,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.random.WeightedList;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Interaction;
 import net.minecraft.world.entity.PositionMoveRotation;
-import net.minecraft.world.entity.PositionPath;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -68,7 +65,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.saveddata.maps.MapId;
@@ -142,11 +138,11 @@ public final class Net {
     }
 
     public static Packet<ClientGamePacketListener> sync(int id, double x, double y, double z) {
-        return new ClientboundEntityPositionSyncPacket(id, PositionPath.of(new Vec3(x, y, z)), 0f, 0f, false);
+        return Moves.sync(id, x, y, z, 0f, 0f, false);
     }
 
-    public static Packet<ClientGamePacketListener> move(int id, VecDelta d) {
-        return new ClientboundMoveEntityPacket.Pos(id, d, false);
+    public static Packet<ClientGamePacketListener> move(VecDeltaCodec codec, int id, Vec3 p) {
+        return Moves.move(codec, id, p);
     }
 
     public static Packet<ClientGamePacketListener> data(int id, List<DataValue<?>> values) {
@@ -288,8 +284,7 @@ public final class Net {
     private static final Holder<SoundEvent> SILENT_SOUND = Holder.direct(SoundEvents.EMPTY);
 
     public static Packet<ClientGamePacketListener> push(double x, double z, double vx, double vy, double vz) {
-        return new ClientboundExplodePacket(new Vec3(x, -120000.0, z), 0.1f, 0, Optional.of(new Vec3(vx, vy, vz)),
-            ParticleTypes.BUBBLE, SILENT_SOUND, WeightedList.of(), false);
+        return Packets.explode(new Vec3(x, -120000.0, z), new Vec3(vx, vy, vz), ParticleTypes.BUBBLE, SILENT_SOUND);
     }
 
     public static Packet<ClientGamePacketListener> turn(float dyaw) {
@@ -332,13 +327,20 @@ public final class Net {
     }
 
     public static Packet<ClientGamePacketListener> slide(int id, double friction, double air) {
-        AttributeInstance f = new AttributeInstance(Attributes.FRICTION_MODIFIER, a -> {
-        });
-        f.setBaseValue(friction);
-        AttributeInstance d = new AttributeInstance(Attributes.AIR_DRAG_MODIFIER, a -> {
-        });
-        d.setBaseValue(air);
-        return new ClientboundUpdateAttributesPacket(id, List.of(f, d));
+        List<AttributeInstance> list = new ArrayList<>(2);
+        if (Attrs.FRICTION != null) {
+            AttributeInstance f = new AttributeInstance(Attrs.FRICTION, a -> {
+            });
+            f.setBaseValue(friction);
+            list.add(f);
+        }
+        if (Attrs.AIR_DRAG != null) {
+            AttributeInstance d = new AttributeInstance(Attrs.AIR_DRAG, a -> {
+            });
+            d.setBaseValue(air);
+            list.add(d);
+        }
+        return list.isEmpty() ? null : new ClientboundUpdateAttributesPacket(id, list);
     }
 
     public static BiPredicate<ServerLevel, Long> phantom;
@@ -413,6 +415,6 @@ public final class Net {
     }
 
     public static Packet<ClientGamePacketListener> openSign(BlockPos pos, Object slot) {
-        return new ClientboundOpenSignEditorPacket(pos, (SignTextSlot) slot);
+        return Packets.openSign(pos, slot);
     }
 }

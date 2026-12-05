@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Keys;
 import com.parallaxmc.engine.Lang;
@@ -20,7 +21,6 @@ import java.util.Objects;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -616,7 +616,7 @@ public final class Goggles implements Listener {
         for (Shape sh : shapes) {
             if (sh.text()) {
                 while (g.texts.size() <= nt) {
-                    g.texts.add(Bukkit.getUnsafe().nextEntityId(p.getWorld()));
+                    g.texts.add(Kinds.nextId(p.getWorld()));
                     g.lastTexts.add(null);
                 }
                 int id = g.texts.get(nt);
@@ -625,9 +625,9 @@ public final class Goggles implements Listener {
                 Vector3f at = new Vector3f((float) sh.x(), (float) sh.y(), (float) sh.z());
                 if (last == null) {
                     if (ride != null) {
-                        out.add(Net.spawn(id, EntityTypes.TEXT_DISPLAY, ride.px, ride.py, ride.pz));
+                        out.add(Net.spawn(id, Kinds.TEXT_DISPLAY, ride.px, ride.py, ride.pz));
                     } else {
-                        out.add(Net.spawn(id, EntityTypes.TEXT_DISPLAY, sh.x(), sh.y(), sh.z()));
+                        out.add(Net.spawn(id, Kinds.TEXT_DISPLAY, sh.x(), sh.y(), sh.z()));
                     }
                     v.put(Net.BILLBOARD, (byte) 3);
                     v.put(Net.TEXT_BG, 0xA0000000);
@@ -667,7 +667,7 @@ public final class Goggles implements Listener {
                 continue;
             }
             while (g.blocks.size() <= nb) {
-                g.blocks.add(Bukkit.getUnsafe().nextEntityId(p.getWorld()));
+                g.blocks.add(Kinds.nextId(p.getWorld()));
                 g.lastBlocks.add(null);
             }
             int id = g.blocks.get(nb);
@@ -676,9 +676,9 @@ public final class Goggles implements Listener {
             boolean moved = ride != null && last != null && !samePlace(last, sh);
             if (last == null) {
                 if (ride != null) {
-                    out.add(Net.spawn(id, EntityTypes.BLOCK_DISPLAY, ride.px, ride.py, ride.pz));
+                    out.add(Net.spawn(id, Kinds.BLOCK_DISPLAY, ride.px, ride.py, ride.pz));
                 } else {
-                    out.add(Net.spawn(id, EntityTypes.BLOCK_DISPLAY, sh.x(), sh.y(), sh.z()));
+                    out.add(Net.spawn(id, Kinds.BLOCK_DISPLAY, sh.x(), sh.y(), sh.z()));
                 }
             } else if (ride == null && !samePlace(last, sh)) {
                 out.add(Net.teleport(id, sh.x(), sh.y(), sh.z()));

@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.Structure;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -16,7 +17,6 @@ import net.minecraft.world.Container;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
 import net.minecraft.world.level.block.CactusBlock;
@@ -72,7 +72,7 @@ public final class BlockRules {
             return true;
         }
         net.minecraft.world.level.block.Block b = st.getBlock();
-        if (b instanceof AbstractBedBlock || b instanceof RespawnAnchorBlock || b instanceof EndPortalFrameBlock
+        if (BlockCompat.bed(b) || b instanceof RespawnAnchorBlock || b instanceof EndPortalFrameBlock
             || b instanceof CakeBlock || b instanceof FlowerPotBlock || b instanceof CarvedPumpkinBlock
             || b instanceof Portal || st.is(Blocks.LODESTONE) || b instanceof CactusBlock
             || b instanceof MagmaBlock || b instanceof WitherRoseBlock || b instanceof PowderSnowBlock
@@ -209,6 +209,6 @@ public final class BlockRules {
     }
 
     static boolean usable(BlockState st) {
-        return st.hasBlockEntity() || st.getBlock() instanceof AbstractBedBlock || st.hasProperty(BlockStateProperties.OPEN) || st.hasProperty(BlockStateProperties.POWERED) || st.getBlock() instanceof ButtonBlock || st.getBlock() instanceof LeverBlock || st.getBlock() instanceof RepeaterBlock || st.getBlock() instanceof ComparatorBlock || st.getBlock() instanceof NoteBlock || st.getBlock() instanceof CraftingTableBlock;
+        return st.hasBlockEntity() || BlockCompat.bed(st) || st.hasProperty(BlockStateProperties.OPEN) || st.hasProperty(BlockStateProperties.POWERED) || st.getBlock() instanceof ButtonBlock || st.getBlock() instanceof LeverBlock || st.getBlock() instanceof RepeaterBlock || st.getBlock() instanceof ComparatorBlock || st.getBlock() instanceof NoteBlock || st.getBlock() instanceof CraftingTableBlock;
     }
 }

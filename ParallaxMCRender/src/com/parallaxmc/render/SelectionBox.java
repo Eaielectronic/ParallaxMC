@@ -1,11 +1,10 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.nms.Frame;
 import com.parallaxmc.engine.nms.Meta;
 import com.parallaxmc.engine.nms.Net;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.state.BlockState;
-import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -102,10 +101,10 @@ public final class SelectionBox {
             hide(out);
             ids = new int[14];
             for (int i = 0; i < ids.length; i++) {
-                ids[i] = Bukkit.getUnsafe().nextEntityId(p.getWorld());
-                out.add(Net.spawn(ids[i], EntityTypes.BLOCK_DISPLAY, ax, ay, az));
+                ids[i] = Kinds.nextId(p.getWorld());
+                out.add(Net.spawn(ids[i], Kinds.BLOCK_DISPLAY, ax, ay, az));
             }
-            label = Bukkit.getUnsafe().nextEntityId(p.getWorld());
+            label = Kinds.nextId(p.getWorld());
             ox = ax;
             oy = ay;
             oz = az;
@@ -131,7 +130,7 @@ public final class SelectionBox {
         out.add(Net.data(ids[13], data(mat(second), complete ? style.secondGlow() : style.openGlow(), new Vector3f(bx - ax + 0.3f, by - ay + 0.3f, bz - az + 0.3f), new Vector3f(0.4f), true, respawn)));
         double lx = (x0 + x1) / 2.0, ly = y1 + 0.4, lz = (z0 + z1) / 2.0;
         if (respawn) {
-            out.add(Net.spawn(label, EntityTypes.TEXT_DISPLAY, lx, ly, lz));
+            out.add(Net.spawn(label, Kinds.TEXT_DISPLAY, lx, ly, lz));
             out.add(Net.data(label, label(caption)));
         } else {
             out.add(Net.teleport(label, lx, ly, lz));

@@ -1,5 +1,6 @@
 package com.parallaxmc.vertex;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.BlockShapes;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Lang;
@@ -26,7 +27,6 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Display;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
@@ -234,7 +234,7 @@ public final class Seats {
             hide(walking);
             unsync(walking, p);
         }
-        Seat t = new Seat(s, p, Bukkit.getUnsafe().nextEntityId(s.world.world), seat, exit, pilot);
+        Seat t = new Seat(s, p, Kinds.nextId(s.world.world), seat, exit, pilot);
         if (best >= 0 && s.states[best].hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
             Direction d = s.states[best].getValue(BlockStateProperties.HORIZONTAL_FACING);
             t.fwd = new float[] {-d.getStepX(), 0f, -d.getStepZ()};
@@ -256,7 +256,7 @@ public final class Seats {
     private void measure(Player p) {
         try {
             ServerPlayer sp = Net.handle(p);
-            Display.ItemDisplay d = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, sp.level());
+            Display.ItemDisplay d = new Display.ItemDisplay(Kinds.ITEM_DISPLAY, sp.level());
             d.setPos(0.5, 100.0, 0.5);
             Vec3 rp = d.getPassengerRidingPosition(sp);
             Vec3 at = sp.getVehicleAttachmentPoint(d);
@@ -412,7 +412,7 @@ public final class Seats {
             measure(p);
         }
         float[] at = {(float) w.x, (float) w.y, (float) w.z};
-        Seat t = new Seat(s, p, Bukkit.getUnsafe().nextEntityId(s.world.world), at, at.clone(), false);
+        Seat t = new Seat(s, p, Kinds.nextId(s.world.world), at, at.clone(), false);
         t.walker = true;
         t.w = w;
         t.manual = manual;
@@ -507,7 +507,7 @@ public final class Seats {
             }
             double[] e = t.ent;
             if (t.shown.add(v)) {
-                v.out.add(Net.spawn(t.entityId, EntityTypes.ITEM_DISPLAY, e[0], e[1], e[2]));
+                v.out.add(Net.spawn(t.entityId, Kinds.ITEM_DISPLAY, e[0], e[1], e[2]));
                 v.out.add(Net.data(t.entityId, Net.root(t.s.interp < 0 ? engine.interp : t.s.interp)));
                 v.out.add(Net.passengers(t.entityId, t.playerId));
             } else {

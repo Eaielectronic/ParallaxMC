@@ -1,5 +1,7 @@
 package com.parallaxmc.vertex;
 
+import com.parallaxmc.engine.nms.compat.Attrs;
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.diag.DiagLog;
@@ -16,13 +18,12 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.network.protocol.game.VecDelta;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -133,10 +134,10 @@ public final class Colliders {
             v.slotBody[i] = 1;
             v.slotSize[i] = size;
             if (!v.slotSpawned[i]) {
-                v.s.out.add(Net.spawn(v.vehicle[i], EntityTypes.ITEM_DISPLAY, vx, vy, vz));
+                v.s.out.add(Net.spawn(v.vehicle[i], Kinds.ITEM_DISPLAY, vx, vy, vz));
                 v.slotCodec[i] = new VecDeltaCodec();
                 v.slotCodec[i].setBase(new Vec3(vx, vy, vz));
-                v.s.out.add(Net.spawn(v.shulker[i], EntityTypes.SHULKER, vx, vy, vz));
+                v.s.out.add(Net.spawn(v.shulker[i], Kinds.SHULKER, vx, vy, vz));
                 v.s.out.add(Net.data(v.shulker[i], Net.shulker()));
                 v.s.out.add(Net.passengers(v.vehicle[i], v.shulker[i]));
                 v.slotSpawned[i] = true;
@@ -144,11 +145,12 @@ public final class Colliders {
             } else {
                 VecDeltaCodec cd = v.slotCodec[i];
                 Vec3 at = new Vec3(vx, vy, vz);
-                VecDelta d = cd == null ? null : cd.tryEncode(at);
-                if (cd != null && cd.encodeX(at) == 0 && cd.encodeY(at) == 0 && cd.encodeZ(at) == 0) {
-                    d = null;
-                } else if (d != null) {
-                    v.s.out.add(Net.move(v.vehicle[i], d));
+                boolean still = cd != null && cd.encodeX(at) == 0 && cd.encodeY(at) == 0 && cd.encodeZ(at) == 0;
+                Packet<ClientGamePacketListener> m = cd == null || still ? null : Net.move(cd, v.vehicle[i], at);
+                if (still) {
+                    m = null;
+                } else if (m != null) {
+                    v.s.out.add(m);
                     cd.setBase(at);
                 } else {
                     v.s.out.add(Net.sync(v.vehicle[i], vx, vy, vz));
@@ -368,13 +370,16 @@ public final class Colliders {
         v.slideSent = want;
         double f = on ? SLIDE_FRICTION : 1.0;
         double d = on ? SLIDE_AIR : 1.0;
-        v.s.out.add(Net.slide(p.getEntityId(), f, d));
+        Packet<ClientGamePacketListener> slide = Net.slide(p.getEntityId(), f, d);
+        if (slide != null) {
+            v.s.out.add(slide);
+        }
         ServerPlayer sp = Net.handle(p);
-        net.minecraft.world.entity.ai.attributes.AttributeInstance fa = sp.getAttribute(Attributes.FRICTION_MODIFIER);
+        net.minecraft.world.entity.ai.attributes.AttributeInstance fa = Attrs.FRICTION == null ? null : sp.getAttribute(Attrs.FRICTION);
         if (fa != null) {
             fa.setBaseValue(f);
         }
-        net.minecraft.world.entity.ai.attributes.AttributeInstance da = sp.getAttribute(Attributes.AIR_DRAG_MODIFIER);
+        net.minecraft.world.entity.ai.attributes.AttributeInstance da = Attrs.AIR_DRAG == null ? null : sp.getAttribute(Attrs.AIR_DRAG);
         if (da != null) {
             da.setBaseValue(d);
         }
@@ -386,7 +391,7 @@ public final class Colliders {
             a.setBaseValue(a.getDefaultValue());
         }
         ServerPlayer sp = Net.handle(p);
-        for (Holder<net.minecraft.world.entity.ai.attributes.Attribute> h : List.of(Attributes.FRICTION_MODIFIER, Attributes.AIR_DRAG_MODIFIER)) {
+        for (Holder<net.minecraft.world.entity.ai.attributes.Attribute> h : Attrs.slide()) {
             net.minecraft.world.entity.ai.attributes.AttributeInstance s = sp.getAttribute(h);
             if (s != null && Math.abs(s.getBaseValue() - 1.0) > 1e-9) {
                 s.setBaseValue(1.0);

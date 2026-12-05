@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.model.Models;
 import com.parallaxmc.engine.nms.Net;
@@ -12,7 +13,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.minecraft.world.entity.EntityTypes;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -65,7 +65,7 @@ public final class JointsView {
             if (j.kind != Joints.ROPE || j.a.world != sw) {
                 continue;
             }
-            Rope r = ropes.computeIfAbsent(j.id, k -> new Rope(Bukkit.getUnsafe().nextEntityId(sw.world)));
+            Rope r = ropes.computeIfAbsent(j.id, k -> new Rope(Kinds.nextId(sw.world)));
             boolean see = v.spawned.contains(j.a) && !j.a.solid && j.a.hasInfo;
             if (!see) {
                 if (r.shown.remove(v)) {
@@ -86,7 +86,7 @@ public final class JointsView {
             Quaternionf q = len < 1e-4f ? new Quaternionf() : new Quaternionf().rotationTo(new Vector3f(0, 1, 0), new Vector3f(dir).div(len));
             Vector3f tr = q.transform(new Vector3f(-0.5f, 0f, -0.5f));
             if (r.shown.add(v)) {
-                v.out.add(Net.spawn(r.id, EntityTypes.BLOCK_DISPLAY, a[0], a[1], a[2]));
+                v.out.add(Net.spawn(r.id, Kinds.BLOCK_DISPLAY, a[0], a[1], a[2]));
                 v.out.add(Net.data(r.id, Net.part(Models.state(Material.IRON_CHAIN), null, tr, q, new Vector3f(1f, len, 1f), 1, engine.viewRange)));
             } else {
                 v.out.add(Net.teleport(r.id, a[0], a[1], a[2]));

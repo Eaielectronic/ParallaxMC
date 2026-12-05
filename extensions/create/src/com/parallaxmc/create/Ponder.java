@@ -1,5 +1,6 @@
 package com.parallaxmc.create;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.create.Kinetics;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Lang;
@@ -18,7 +19,6 @@ import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -420,7 +420,7 @@ public final class Ponder implements Listener {
     }
 
     private void box(Session s, Frame out, int id, BlockState st, Vector3f corner, Quaternionf rot, Vector3f size, int glow) {
-        out.add(Net.spawn(id, EntityTypes.BLOCK_DISPLAY, s.ox, s.oy, s.oz));
+        out.add(Net.spawn(id, Kinds.BLOCK_DISPLAY, s.ox, s.oy, s.oz));
         Meta v = new Meta();
         v.put(Net.BLOCK, st);
         v.put(Net.BRIGHTNESS, Editor.FULL_LIGHT);
@@ -436,7 +436,7 @@ public final class Ponder implements Listener {
     }
 
     private int newId(Session s) {
-        return Bukkit.getUnsafe().nextEntityId(s.world);
+        return Kinds.nextId(s.world);
     }
 
     private void floor(Session s, Frame out) {
@@ -457,7 +457,7 @@ public final class Ponder implements Listener {
         s.floor = ids.stream().mapToInt(Integer::intValue).toArray();
         s.caption = newId(s);
         double[] c = world(s, 0.5, 5.2, 0.5);
-        out.add(Net.spawn(s.caption, EntityTypes.TEXT_DISPLAY, c[0], c[1], c[2]));
+        out.add(Net.spawn(s.caption, Kinds.TEXT_DISPLAY, c[0], c[1], c[2]));
         Meta v = new Meta();
         v.put(Net.BILLBOARD, (byte) 3);
         v.put(Net.TEXT_BG, 0xD0141420);

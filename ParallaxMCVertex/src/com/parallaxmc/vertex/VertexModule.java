@@ -1,5 +1,6 @@
 package com.parallaxmc.vertex;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Lang;
@@ -20,7 +21,6 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.logging.Level;
 import net.minecraft.world.entity.Display;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.monster.Shulker;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -366,8 +366,8 @@ public final class VertexModule implements VertexHooks {
     public void measureRider(SimWorld sw) {
         e.riderMeasured = true;
         try {
-            Display.ItemDisplay veh = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, sw.level);
-            Shulker sh = new Shulker(EntityTypes.SHULKER, sw.level);
+            Display.ItemDisplay veh = new Display.ItemDisplay(Kinds.ITEM_DISPLAY, sw.level);
+            Shulker sh = new Shulker(Kinds.SHULKER, sw.level);
             veh.setPos(0.5, 100.0, 0.5);
             sh.setPos(0.5, 100.0, 0.5);
             sh.startRiding(veh, true, false);

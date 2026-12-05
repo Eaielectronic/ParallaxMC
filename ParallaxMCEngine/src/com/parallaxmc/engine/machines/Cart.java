@@ -195,7 +195,8 @@ final class Cart {
         }
         if (twin instanceof MinecartTNT t && real instanceof MinecartTNT r && t.isPrimed()) {
             if (!r.isPrimed()) {
-                r.primeFuse(null, t.getFuse());
+                r.primeFuse(null);
+                r.fuse = t.getFuse();
             }
             t.fuse = -1;
         }

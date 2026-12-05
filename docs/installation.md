@@ -4,7 +4,7 @@ This page is about the jars and how to combine them. Settings are in [configurat
 
 ## What you need
 
-- Paper or Purpur for Minecraft 26.x.
+- Paper or Purpur for Minecraft 26.1, 26.2 or 26.3. Each release has one set of jars per Minecraft version: take the one whose name ends with your server version, for example `ParallaxMC-1.0.3-mc26.2.jar` for a 26.2 server. A jar built for another version doesn't work.
 - Java 25. The plugin is compiled with `--release 25` and uses the Java FFM API.
 - Linux (x86_64 and ARM64, glibc 2.17 or newer), Windows (x86_64), or macOS (Apple Silicon and Intel). The jars with a native library (`ParallaxMC.jar`, `ParallaxMC-Engine.jar` and `ParallaxMC-Vertex.jar`) carry one per platform: `natives/linux-x86_64/librphys.so`, `natives/linux-aarch64/librphys.so`, `natives/windows-x86_64/rphys.dll`, `natives/macos-aarch64/librphys.dylib` and `natives/macos-x86_64/librphys.dylib`. The plugin extracts the one that matches your server. `ParallaxMC-Render.jar` has no native library.
 - A `plugins/` folder the server can write to. The native library is extracted to `plugins/ParallaxMC/natives/` on startup.

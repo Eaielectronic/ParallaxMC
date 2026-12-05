@@ -57,9 +57,14 @@ version=1.0.0
 channel=release
 build=1
 minecraft=26.3
+minecraft-compat=26.1.2,26.2
 ```
 
-`channel` is `alpha`, `beta`, `rc` or `release`. For a release, the full version in `plugin.yml` is just `version`. For any other channel it's `version-channel.build`, for example `1.1.0-beta.2`. `minecraft` is the Purpur version the release workflow compiles against. `tools/version.sh` prints the full version. `tools/version.sh channel` and `tools/version.sh minecraft` print the other fields.
+`channel` is `alpha`, `beta`, `rc` or `release`. For a release, the full version in `plugin.yml` is just `version`. For any other channel it's `version-channel.build`, for example `1.1.0-beta.2`. `minecraft` is the main Purpur version, and `minecraft-compat` lists the older ones the plugin also supports. The release workflow builds one set of jars per version. `tools/version.sh` prints the full version. `tools/version.sh channel`, `tools/version.sh minecraft` and `tools/version.sh targets` (all the Minecraft versions) print the other fields.
+
+### Several Minecraft versions
+
+The plugin uses server internals, and their exact method signatures change between Minecraft versions. So each Minecraft version gets its own jars, compiled against that version's server: the same source, a different classpath. The few places where the internals really differ live in `ParallaxMCEngine/src/com/parallaxmc/engine/nms/compat/`. The `*Modern.java` classes there use the 26.3 internals. `build.sh` checks the server bundle, and leaves those classes out when the server doesn't have them (26.1 and 26.2). The other classes in `compat/` pick the right way at startup, so the rest of the code doesn't depend on the version. To build for another version, point `SERVER` at a bundle of that version.
 
 ### Options
 
@@ -82,9 +87,9 @@ The workflow does this:
 
 1. Reads the full version. If the tag `v<version>` already exists, it stops. A version is published once.
 2. Builds both native libraries for five targets. Linux x86_64 and ARM64 are built for glibc 2.17 and newer. macOS Apple Silicon and macOS Intel. All of those are cross-compiled on Linux with `cargo zigbuild`. Windows x86_64 (MSVC) is built on a Windows runner. On Linux x86_64, the workflow runs `cargo test --release --locked` at the root. The Rust API crate is built on Linux and Windows.
-3. Downloads Purpur for the `minecraft` version, extracts its classes, and runs `./build.sh` with `NATIVES_DIR` (both libraries for all five targets) and `SKIP_CREATE=1`.
-4. Checks that `ParallaxMC.jar`, `ParallaxMC-Engine.jar` and `ParallaxMC-Vertex.jar` each hold the five platforms. Checks that the engine-only library in `ParallaxMC-Engine.jar` differs from the full one in `ParallaxMC.jar`, and that the library in `ParallaxMC-Vertex.jar` is identical to the one in `ParallaxMC.jar`. Checks that the four `plugin.yml` files have the right version, and that no private jar got built.
-5. Creates the GitHub release `v<version>`. It attaches `ParallaxMC.jar`, `ParallaxMC-Engine.jar`, `ParallaxMC-Render.jar`, `ParallaxMC-Vertex.jar` and `parallaxmc-api.jar`, each renamed with the version, for example `ParallaxMC-1.0.2.jar`. The release notes list the commits since the previous tag. Alpha, beta and rc versions are marked as pre-releases.
+3. For each version in `tools/version.sh targets`, downloads Purpur, extracts its classes, and runs `./build.sh` with `NATIVES_DIR` (both libraries for all five targets) and `SKIP_CREATE=1`.
+4. For each version, checks that `ParallaxMC.jar`, `ParallaxMC-Engine.jar` and `ParallaxMC-Vertex.jar` each hold the five platforms. Checks that the engine-only library in `ParallaxMC-Engine.jar` differs from the full one in `ParallaxMC.jar`, and that the library in `ParallaxMC-Vertex.jar` is identical to the one in `ParallaxMC.jar`. Checks that the four `plugin.yml` files have the right version, and that no private jar got built.
+5. Creates the GitHub release `v<version>`. It attaches `ParallaxMC.jar`, `ParallaxMC-Engine.jar`, `ParallaxMC-Render.jar` and `ParallaxMC-Vertex.jar` for each Minecraft version, renamed with the plugin version and the Minecraft version, for example `ParallaxMC-1.0.3-mc26.2.jar`, plus `parallaxmc-api-<version>.jar`. The release notes list the commits since the previous tag. Alpha, beta and rc versions are marked as pre-releases.
 
 ## Native tests
 

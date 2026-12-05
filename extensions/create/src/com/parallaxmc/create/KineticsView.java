@@ -1,5 +1,6 @@
 package com.parallaxmc.create;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.create.Kinetics;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.nms.Meta;
@@ -12,7 +13,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EntityTypes;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -134,7 +134,7 @@ public final class KineticsView {
         List<EntityType<?>> kinds = new ArrayList<>();
         List<Meta> states = new ArrayList<>();
         for (int i = 0; i < n.elems.size(); i++) {
-            kinds.add(EntityTypes.ITEM_DISPLAY);
+            kinds.add(Kinds.ITEM_DISPLAY);
             states.add(elemState(n, n.elems.get(i), i, n.angle, 0f, 0));
         }
         st(n).scene.define(kinds, states);

@@ -20,6 +20,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       channel: ${{ steps.v.outputs.channel }}
       minecraft: ${{ steps.v.outputs.minecraft }}
+      targets: ${{ steps.v.outputs.targets }}
       exists: ${{ steps.v.outputs.exists }}
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +32,7 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "channel=$(tools/version.sh channel)" >> "$GITHUB_OUTPUT"
           echo "minecraft=$(tools/version.sh minecraft)" >> "$GITHUB_OUTPUT"
+          echo "targets=$(tools/version.sh targets)" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
             echo "Release v$v already exists, nothing to do."
@@ -113,47 +115,54 @@ jobs:
             test -s "natives/$p" || { echo "missing natives/$p"; exit 1; }
           done
           find natives -type f -exec ls -l {} \;
-      - name: Server classes (Purpur ${{ needs.meta.outputs.minecraft }})
-        run: |
-          mkdir -p ci/server
-          curl -fsSL -o ci/server/server.jar "https://api.purpurmc.org/v2/purpur/${{ needs.meta.outputs.minecraft }}/latest/download"
-          cd ci/server && java -Dpaperclip.patchonly=true -jar server.jar
-      - name: Build jars
-        run: SERVER=ci/server NATIVES_DIR="$PWD/natives" SKIP_NATIVE=1 SKIP_CREATE=1 ./build.sh
-      - name: Check jars
+      - name: Build jars for each Minecraft version
         run: |
           v='${{ needs.meta.outputs.version }}'
-          for j in ParallaxMC ParallaxMC-Engine ParallaxMC-Vertex; do
-            for p in linux-x86_64/librphys.so linux-aarch64/librphys.so windows-x86_64/rphys.dll macos-aarch64/librphys.dylib macos-x86_64/librphys.dylib; do
-              unzip -l "dist/$j.jar" | grep -q "natives/$p" || { echo "$j.jar lacks $p"; exit 1; }
+          mkdir -p out
+          for mc in ${{ needs.meta.outputs.targets }}; do
+            short=$(echo "$mc" | cut -d. -f1-2)
+            mkdir -p "ci/server-$mc"
+            curl -fsSL -o "ci/server-$mc/server.jar" "https://api.purpurmc.org/v2/purpur/$mc/latest/download"
+            (cd "ci/server-$mc" && java -Dpaperclip.patchonly=true -jar server.jar)
+            rm -rf dist build/out
+            SERVER="ci/server-$mc" NATIVES_DIR="$PWD/natives" SKIP_NATIVE=1 SKIP_CREATE=1 ./build.sh
+            for j in ParallaxMC ParallaxMC-Engine ParallaxMC-Vertex; do
+              for p in linux-x86_64/librphys.so linux-aarch64/librphys.so windows-x86_64/rphys.dll macos-aarch64/librphys.dylib macos-x86_64/librphys.dylib; do
+                unzip -l "dist/$j.jar" | grep -q "natives/$p" || { echo "$j.jar lacks $p for $mc"; exit 1; }
+              done
             done
+            for p in linux-x86_64/librphys.so windows-x86_64/rphys.dll macos-aarch64/librphys.dylib; do
+              a=$(unzip -p dist/ParallaxMC-Engine.jar "natives/$p" | sha256sum)
+              b=$(unzip -p dist/ParallaxMC.jar "natives/$p" | sha256sum)
+              c=$(unzip -p dist/ParallaxMC-Vertex.jar "natives/$p" | sha256sum)
+              [ "$a" != "$b" ] || { echo "ParallaxMC-Engine.jar carries the full library for $p"; exit 1; }
+              [ "$b" = "$c" ] || { echo "ParallaxMC-Vertex.jar and ParallaxMC.jar differ for $p"; exit 1; }
+            done
+            for j in ParallaxMC ParallaxMC-Engine ParallaxMC-Render ParallaxMC-Vertex; do
+              unzip -p "dist/$j.jar" plugin.yml | grep -q "version: '$v'" || { echo "$j.jar has a wrong version"; exit 1; }
+              cp "dist/$j.jar" "out/$j-$v-mc$short.jar"
+            done
+            test ! -e dist/private/ParallaxMC-Create.jar
+            cp dist/parallaxmc-api.jar "out/parallaxmc-api-$v.jar"
           done
-          for p in linux-x86_64/librphys.so windows-x86_64/rphys.dll macos-aarch64/librphys.dylib; do
-            a=$(unzip -p dist/ParallaxMC-Engine.jar "natives/$p" | sha256sum)
-            b=$(unzip -p dist/ParallaxMC.jar "natives/$p" | sha256sum)
-            c=$(unzip -p dist/ParallaxMC-Vertex.jar "natives/$p" | sha256sum)
-            [ "$a" != "$b" ] || { echo "ParallaxMC-Engine.jar carries the full library for $p"; exit 1; }
-            [ "$b" = "$c" ] || { echo "ParallaxMC-Vertex.jar and ParallaxMC.jar differ for $p"; exit 1; }
-          done
-          for j in ParallaxMC ParallaxMC-Engine ParallaxMC-Render ParallaxMC-Vertex; do
-            unzip -p "dist/$j.jar" plugin.yml | grep -q "version: '$v'" || { echo "$j.jar has a wrong version"; exit 1; }
-          done
-          test ! -e dist/private/ParallaxMC-Create.jar
+          ls -l out
       - name: Release notes
         run: |
           v='${{ needs.meta.outputs.version }}'
           prev=$(git tag --list 'v*' --sort=-creatordate | head -1)
           {
-            echo "ParallaxMC $v (${{ needs.meta.outputs.channel }}) for Paper and Purpur ${{ needs.meta.outputs.minecraft }}, Java 25."
+            echo "ParallaxMC $v (${{ needs.meta.outputs.channel }}) for Paper and Purpur ${{ needs.meta.outputs.targets }}, Java 25."
             echo
             echo "Native engine included for Linux (x86_64, ARM64), Windows (x86_64) and macOS (Apple Silicon, Intel)."
             echo
+            echo "Each jar is built for one Minecraft version: take the one whose name ends with your server version (mc26.1, mc26.2, mc26.3)."
+            echo
             echo "| File | Use |"
             echo "|---|---|"
-            echo "| ParallaxMC-$v.jar | The whole plugin: engine, rendering and player collisions. Install this one, alone. |"
-            echo "| ParallaxMC-Engine-$v.jar | The engine only. Add ParallaxMC-Render.jar and ParallaxMC-Vertex.jar to get the same as ParallaxMC.jar. |"
-            echo "| ParallaxMC-Render-$v.jar | Rendering of the structures. Needs ParallaxMC-Engine.jar. |"
-            echo "| ParallaxMC-Vertex-$v.jar | Player collisions on moving structures. Needs ParallaxMC-Engine.jar. |"
+            echo "| ParallaxMC-$v-mcX.jar | The whole plugin: engine, rendering and player collisions. Install this one, alone. |"
+            echo "| ParallaxMC-Engine-$v-mcX.jar | The engine only. Add the Render and Vertex jars of the same Minecraft version to get the same as ParallaxMC. |"
+            echo "| ParallaxMC-Render-$v-mcX.jar | Rendering of the structures. Needs the Engine jar. |"
+            echo "| ParallaxMC-Vertex-$v-mcX.jar | Player collisions on moving structures. Needs the Engine jar. |"
             echo "| parallaxmc-api-$v.jar | Java API to compile your own extensions against. |"
             echo
             if [ -f "release-notes/$v.md" ]; then
@@ -175,12 +184,8 @@ jobs:
           done
           flags=()
           if [ '${{ needs.meta.outputs.channel }}' != release ]; then flags+=(--prerelease); else flags+=(--latest); fi
-          mkdir -p out
-          for j in ParallaxMC ParallaxMC-Engine ParallaxMC-Render ParallaxMC-Vertex parallaxmc-api; do
-            cp "dist/$j.jar" "out/$j-$v.jar"
-          done
           gh release create "v$v" \
-            out/ParallaxMC-$v.jar out/ParallaxMC-Engine-$v.jar out/ParallaxMC-Render-$v.jar out/ParallaxMC-Vertex-$v.jar out/parallaxmc-api-$v.jar \
+            out/*.jar \
             --target "$GITHUB_SHA" \
             --title "ParallaxMC $v (${{ needs.meta.outputs.channel }})" \
             --notes-file notes.md \

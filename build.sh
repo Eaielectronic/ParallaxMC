@@ -15,6 +15,13 @@ python3 tools/check_arch.py
 SERVER=${SERVER:-test/server}
 CP="$(unzip -p "$SERVER/server.jar" META-INF/versions.list | awk -v s="$SERVER" '{print s"/versions/"$3}'):$(unzip -p "$SERVER/server.jar" META-INF/libraries.list | awk -v s="$SERVER" '{printf "%s/libraries/%s:", s, $3}')"
 
+MCJAR="$(unzip -p "$SERVER/server.jar" META-INF/versions.list | awk -v s="$SERVER" '{print s"/versions/"$3}' | head -1)"
+MODERN=0
+if unzip -l "$MCJAR" net/minecraft/network/protocol/game/VecDelta.class >/dev/null 2>&1; then
+  MODERN=1
+fi
+MC="$(unzip -p "$SERVER/server.jar" META-INF/versions.list | awk '{print $2}' | head -1)"
+
 OUT=build/out
 JAVAC=(javac --release 25 -encoding UTF-8 -nowarn -Xlint:none)
 
@@ -23,6 +30,9 @@ compile() {
   shift 2
   local files=()
   while IFS= read -r -d '' f; do
+    if [ "$MODERN" = 0 ] && [[ "$f" == *Modern.java ]]; then
+      continue
+    fi
     files+=("$f")
   done < <(find "$@" -name '*.java' -print0)
   rm -rf "$out"

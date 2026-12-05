@@ -1,16 +1,13 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.Features;
 import com.parallaxmc.engine.Structure;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.PotentSulfurBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.PotentSulfurState;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -36,7 +33,7 @@ final class Geyser {
             IntArrayList l = new IntArrayList();
             l.add(s.n);
             for (int i = 0; i < s.n; i++) {
-                if (s.states[i].is(Blocks.POTENT_SULFUR)) {
+                if (Features.sulfur(s.states[i])) {
                     l.add(i);
                 }
             }
@@ -47,8 +44,7 @@ final class Geyser {
     }
 
     private static boolean erupting(BlockState st) {
-        PotentSulfurState p = st.getValue(PotentSulfurBlock.STATE);
-        return p == PotentSulfurState.ERUPTING || p == PotentSulfurState.CONTINUOUS;
+        return Features.erupting(st);
     }
 
     void tick(int t) {
@@ -63,7 +59,7 @@ final class Geyser {
             int[] v = vents(s);
             for (int k = 1; k < v.length; k++) {
                 int i = v[k];
-                if (i >= s.n || !s.states[i].is(Blocks.POTENT_SULFUR) || !erupting(s.states[i])) {
+                if (i >= s.n || !Features.sulfur(s.states[i]) || !erupting(s.states[i])) {
                     continue;
                 }
                 s.center(i, c);
@@ -75,8 +71,8 @@ final class Geyser {
 
     private static void blow(World w, double[] c, Vector3f up, int t) {
         Location base = new Location(w, c[0] + up.x * 0.5, c[1] + up.y * 0.5, c[2] + up.z * 0.5);
-        if ((t & 1) == 0) {
-            w.spawnParticle(Particle.GEYSER, base, 1, 0.1, 0.1, 0.1, 0);
+        if ((t & 1) == 0 && Features.GEYSER != null) {
+            w.spawnParticle(Features.GEYSER, base, 1, 0.1, 0.1, 0.1, 0);
         }
         Location mid = base.clone().add(up.x * HEIGHT / 2, up.y * HEIGHT / 2, up.z * HEIGHT / 2);
         for (Entity en : w.getNearbyEntities(mid, HEIGHT / 2 + 1, HEIGHT / 2 + 1, HEIGHT / 2 + 1)) {

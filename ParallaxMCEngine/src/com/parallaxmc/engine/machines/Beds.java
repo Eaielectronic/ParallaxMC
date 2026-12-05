@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.WorldBlocks;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.Orient;
@@ -15,13 +16,9 @@ import net.kyori.adventure.text.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.world.attribute.BedRule;
-import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BedPart;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -51,7 +48,7 @@ final class Beds {
         double[] c = new double[3];
         s.center(idx, c);
         ServerLevel real = s.world.level;
-        BedRule rule = ((AbstractBedBlock) st.getBlock()).getBedRule(real, BlockPos.containing(c[0], c[1], c[2]));
+        BlockCompat.Rule rule = BlockCompat.rule(st, real, BlockPos.containing(c[0], c[1], c[2]));
         if (rule.destroyOnUse()) {
             breakBed(s, idx, st, st.getBlock() instanceof BedBlock);
             return true;
@@ -59,23 +56,23 @@ final class Beds {
         if (Yard.debug) {
             yard.plugin.getLogger().info(Lang.t("engine.yard.lit_nuit_solide_heure", s.id, Yard.night(w), s.solid, w.getTime()));
         }
-        if (rule.canSetSpawn(real)) {
+        if (rule.canSetSpawn()) {
             Location spawn = new Location(w, c[0], c[1] + 0.6, c[2], p.getLocation().getYaw(), 0);
             anchors.put(p.getUniqueId(), new Anchor(s.plot, s.vx[idx], s.vy[idx], s.vz[idx]));
             p.setRespawnLocation(spawn, true);
         }
-        if (!rule.canSleep(real)) {
-            Component msg = rule.errorMessage().map(PaperAdventure::asAdventure).orElse(Component.translatable("block.minecraft.bed.no_sleep"));
+        if (!rule.canSleep()) {
+            Component msg = rule.error().map(PaperAdventure::asAdventure).orElse(Component.translatable("block.minecraft.bed.no_sleep"));
             p.sendActionBar(msg);
             return true;
         }
-        Direction other = Orient.apply(s.o(idx), AbstractBedBlock.getConnectedDirection(st));
+        Direction other = Orient.apply(s.o(idx), BlockCompat.other(st));
         int j = s.cells().get(Structure.key(s.vx[idx] + other.getStepX(), s.vy[idx] + other.getStepY(), s.vz[idx] + other.getStepZ()));
-        if (j >= 0 && !(s.states[j].getBlock() instanceof AbstractBedBlock)) {
+        if (j >= 0 && !BlockCompat.bed(s.states[j])) {
             j = -1;
         }
         if (!s.solid) {
-            int headIdx = st.getValue(AbstractBedBlock.PART) == BedPart.HEAD || j < 0 ? idx : j;
+            int headIdx = BlockCompat.head(st) || j < 0 ? idx : j;
             if (!yard.plugin.engine.vertex.sleepAboard(p, s, headIdx)) {
                 p.sendActionBar(Component.text(Lang.t("engine.yard.impossible_dormir_bouge")));
             }
@@ -102,7 +99,7 @@ final class Beds {
                 BlockState bs = s.solidStates[k];
                 yard.plugin.engine.blocks.put(wl, s.solidPos[k], WorldBlocks.Owner.BED, bs, net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE | net.minecraft.world.level.block.Block.UPDATE_SKIP_ON_PLACE);
                 placed.add(new long[] {s.solidPos[k]});
-                if (bs.getValue(AbstractBedBlock.PART) == BedPart.HEAD) {
+                if (BlockCompat.head(bs)) {
                     headKey = s.solidPos[k];
                 }
             }
@@ -135,9 +132,9 @@ final class Beds {
         s.center(idx, c);
         BitSet gone = new BitSet(s.n);
         gone.set(idx);
-        Direction other = Orient.apply(s.o(idx), AbstractBedBlock.getConnectedDirection(st));
+        Direction other = Orient.apply(s.o(idx), BlockCompat.other(st));
         int j = s.cells().get(Structure.key(s.vx[idx] + other.getStepX(), s.vy[idx] + other.getStepY(), s.vz[idx] + other.getStepZ()));
-        if (j >= 0 && s.states[j].getBlock() instanceof AbstractBedBlock) {
+        if (j >= 0 && BlockCompat.bed(s.states[j])) {
             gone.set(j);
         }
         yard.plugin.engine.rebuilder.rebuild(s, gone, null);
@@ -145,7 +142,7 @@ final class Beds {
         if (blast) {
             w.createExplosion(c[0], c[1], c[2], 5f, true, true);
         } else {
-            w.playSound(new Location(w, c[0], c[1], c[2]), SoundEvents.STRAW_BED_BREAK_LEAVE.location().toString(), 1f, 1f);
+            w.playSound(new Location(w, c[0], c[1], c[2]), BlockCompat.strawLeave(), 1f, 1f);
         }
     }
 
@@ -153,7 +150,7 @@ final class Beds {
         int[] leave = leaving.remove(id);
         if (leave != null) {
             Structure ls = sleptOn.get(id);
-            if (ls != null && ls.id == leave[0] && leave[1] < ls.n && ls.states[leave[1]].getBlock() instanceof AbstractBedBlock) {
+            if (ls != null && ls.id == leave[0] && leave[1] < ls.n && BlockCompat.bed(ls.states[leave[1]])) {
                 Structure target = ls;
                 BlockState bs = ls.states[leave[1]];
                 Bukkit.getScheduler().runTask(yard.plugin, () -> breakBed(target, leave[1], bs, false));

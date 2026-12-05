@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.compat.Features;
 import com.parallaxmc.engine.Structure;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -8,7 +9,6 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.SpeleothemThickness;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
@@ -49,7 +49,7 @@ final class Flora {
             return true;
         }
         if (st.is(Blocks.POINTED_DRIPSTONE)) {
-            if (st.getValue(BlockStateProperties.VERTICAL_DIRECTION) != Direction.DOWN || st.getValue(BlockStateProperties.SPELEOTHEM_THICKNESS) != SpeleothemThickness.TIP || r.nextFloat() >= 0.02f * 8) {
+            if (st.getValue(BlockStateProperties.VERTICAL_DIRECTION) != Direction.DOWN || !Features.tip(st) || r.nextFloat() >= 0.02f * 8) {
                 return false;
             }
             BlockState above = feed(s, i);

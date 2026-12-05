@@ -1,5 +1,6 @@
 package com.parallaxmc.create;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.create.Pistons;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.nms.Frame;
@@ -13,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -141,11 +141,11 @@ public final class PistonView {
                 a.scene.range = 64;
                 List<EntityType<?>> kinds = new ArrayList<>();
                 List<Meta> states = new ArrayList<>();
-                kinds.add(EntityTypes.BLOCK_DISPLAY);
+                kinds.add(Kinds.BLOCK_DISPLAY);
                 states.add(box(head(p), new Vector3f(dir).mul((float) ext), new Quaternionf(), new Vector3f(1), 0));
                 for (int i = 0; i < segs; i++) {
                     Vector3f[] ps = pose(p, ext, i);
-                    kinds.add(EntityTypes.BLOCK_DISPLAY);
+                    kinds.add(Kinds.BLOCK_DISPLAY);
                     states.add(box(wood, ps[0], q, ps[1], 0));
                 }
                 a.scene.define(kinds, states);
@@ -288,10 +288,10 @@ public final class PistonView {
         } else {
             text = String.format(Lang.raw("create.pistonview.course_bloc_bloc_pousse"), len, set.size(), len > okLen ? Lang.raw("create.pistonview.bloque_dela") + okLen : "", chosen ? "§aclic droit : valider §7· Shift + clic droit : annuler" : Lang.raw("create.pistonview.clic_droit_sur_piston_pour"));
         }
-        int label = Bukkit.getUnsafe().nextEntityId(w);
+        int label = Kinds.nextId(w);
         ids.add(new int[] {label});
         double lx = bx + 0.5 + f.getModX() * (len + 1) * 0.5, ly = by + 1.6 + Math.max(0, f.getModY()) * len, lz = bz + 0.5 + f.getModZ() * (len + 1) * 0.5;
-        out.add(Net.spawn(label, EntityTypes.TEXT_DISPLAY, lx, ly, lz));
+        out.add(Net.spawn(label, Kinds.TEXT_DISPLAY, lx, ly, lz));
         Meta d = new Meta();
         d.put(Net.TEXT, Net.text(text));
         d.put(Net.BILLBOARD, (byte) 3);
@@ -306,9 +306,9 @@ public final class PistonView {
     }
 
     private static void spawn(World w, Frame out, List<int[]> ids, double x, double y, double z, BlockState st, int glow, Vector3f t, Quaternionf q, Vector3f scale) {
-        int id = Bukkit.getUnsafe().nextEntityId(w);
+        int id = Kinds.nextId(w);
         ids.add(new int[] {id});
-        out.add(Net.spawn(id, EntityTypes.BLOCK_DISPLAY, x, y, z));
+        out.add(Net.spawn(id, Kinds.BLOCK_DISPLAY, x, y, z));
         Meta v = new Meta();
         v.put(Net.BLOCK, st);
         v.put(Net.FLAGS, (byte) 0x40);

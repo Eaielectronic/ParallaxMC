@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.DisplayPart;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Structure;
@@ -14,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
-import net.minecraft.world.entity.EntityTypes;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -107,7 +107,7 @@ final class Cracks {
     private void attach(Structure s, List<DisplayPart> added) {
         List<DisplayPart> all = new ArrayList<>(Arrays.asList(s.parts));
         for (DisplayPart p : added) {
-            p.id = Bukkit.getUnsafe().nextEntityId(s.world.world);
+            p.id = Kinds.nextId(s.world.world);
             all.add(p);
         }
         rebuild(s, all);
@@ -120,7 +120,7 @@ final class Cracks {
             }
             List<Packet<? super ClientGamePacketListener>> out = new ArrayList<>();
             for (DisplayPart p : added) {
-                out.add(Net.spawn(p.id, EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                out.add(Net.spawn(p.id, Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                 out.add(Net.data(p.id, Net.part(p.def.block, null, s.partTranslation(p, q), s.partRotation(p, q), p.scale, it, e.viewRange)));
             }
             out.add(Net.passengers(s.rootId, v.riders(s)));

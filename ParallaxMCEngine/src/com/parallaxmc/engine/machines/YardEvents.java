@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import com.parallaxmc.engine.Lang;
@@ -12,7 +13,6 @@ import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LightningRodBlock;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -94,7 +94,7 @@ public final class YardEvents implements Listener {
             return;
         }
         int i = s.cells().get(Structure.key(a.x(), a.y(), a.z()));
-        boolean bedHere = i >= 0 && s.states[i].getBlock() instanceof AbstractBedBlock;
+        boolean bedHere = i >= 0 && BlockCompat.bed(s.states[i]);
         boolean anchorHere = false;
         if (i >= 0 && s.states[i].getBlock() instanceof RespawnAnchorBlock) {
             BlockPos ap = yard.pos(s, i);

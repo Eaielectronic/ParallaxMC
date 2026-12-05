@@ -1,5 +1,6 @@
 package com.parallaxmc.vertex;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.Registry;
@@ -12,8 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.world.level.block.AbstractBedBlock;
-import net.minecraft.world.level.block.state.properties.BedPart;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.CommandSender;
@@ -212,7 +211,7 @@ public final class VertexCommands {
         double best = Double.MAX_VALUE;
         double[] c = new double[3];
         for (int i = 0; s != null && i < s.n; i++) {
-            if (s.states[i].getBlock() instanceof AbstractBedBlock && s.states[i].getValue(AbstractBedBlock.PART) == BedPart.HEAD) {
+            if (BlockCompat.bed(s.states[i]) && BlockCompat.head(s.states[i])) {
                 s.center(i, c);
                 double d = p.getLocation().toVector().distanceSquared(new Vector(c[0], c[1], c[2]));
                 if (d < best) {

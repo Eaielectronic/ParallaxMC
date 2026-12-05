@@ -8,7 +8,6 @@ import com.parallaxmc.engine.player.Session;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
-import net.minecraft.network.protocol.game.VecDelta;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.entity.Player;
@@ -281,10 +280,10 @@ final class Motion {
             if (s.codec.encodeX(p) == 0 && s.codec.encodeY(p) == 0 && s.codec.encodeZ(p) == 0) {
                 return null;
             }
-            VecDelta d = s.codec.tryEncode(p);
-            if (d != null) {
+            Packet<ClientGamePacketListener> m = Net.move(s.codec, s.rootId, p);
+            if (m != null) {
                 s.codec.setBase(p);
-                return Net.move(s.rootId, d);
+                return m;
             }
         }
         if (s.codec == null) {

@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.BlockShapes;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Orient;
@@ -19,7 +20,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -197,11 +197,11 @@ public final class Handles {
             Slot sl = v.slots.get(en.getKey());
             if (sl == null) {
                 sl = new Slot();
-                sl.id = Bukkit.getUnsafe().nextEntityId(p.getWorld());
+                sl.id = Kinds.nextId(p.getWorld());
                 sl.s = s;
                 sl.voxel = i;
                 v.slots.put(en.getKey(), sl);
-                out.add(Net.spawn(sl.id, EntityTypes.INTERACTION, x, y, z));
+                out.add(Net.spawn(sl.id, Kinds.INTERACTION, x, y, z));
                 out.add(Net.data(sl.id, new Meta().put(Net.HIT_WIDTH, w).put(Net.HIT_HEIGHT, h).put(Net.HIT_RESPONSE, true)));
             } else {
                 if (Math.abs(sl.x - x) + Math.abs(sl.y - y) + Math.abs(sl.z - z) > 0.004) {

@@ -1,5 +1,6 @@
 package com.parallaxmc.vertex;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.player.Session;
@@ -74,8 +75,8 @@ public final class Rider implements Session.Part {
         gotSize = new float[k];
         slotCodec = new VecDeltaCodec[k];
         for (int i = 0; i < k; i++) {
-            vehicle[i] = Bukkit.getUnsafe().nextEntityId(s.world);
-            shulker[i] = Bukkit.getUnsafe().nextEntityId(s.world);
+            vehicle[i] = Kinds.nextId(s.world);
+            shulker[i] = Kinds.nextId(s.world);
             slotBody[i] = -1;
             gotSize[i] = 1f;
         }

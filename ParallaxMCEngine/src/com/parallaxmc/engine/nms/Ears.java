@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.nms;
 
+import com.parallaxmc.engine.nms.compat.Packets;
 import com.mojang.authlib.GameProfile;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Lang;
@@ -56,7 +57,6 @@ import org.bukkit.Location;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
 public final class Ears {
     public static final int MAX = 10;
@@ -157,7 +157,7 @@ public final class Ears {
 
     private void heardByActor(Proxy px, Packet<?> p) {
         if (p instanceof ClientboundOpenSignEditorPacket se && actor != null) {
-            if (yard.openSign(actor, actorOn, se.pos(), se.slot(), px.real)) {
+            if (yard.openSign(actor, actorOn, Packets.signPos(se), Packets.signSlot(se), px.real)) {
                 return;
             }
         }
@@ -489,23 +489,14 @@ public final class Ears {
             return;
         }
         if (p instanceof ClientboundLevelParticlesPacket lp) {
-            Structure s = owner(lp.x(), lp.y(), lp.z());
+            double[] at = Packets.at(lp);
+            Structure s = owner(at[0], at[1], at[2]);
             if (s == null || !s.hasInfo) {
                 return;
             }
-            toWorld(s, lp.x(), lp.y(), lp.z(), c);
-            float dx = lp.xDist(), dy = lp.yDist(), dz = lp.zDist();
-            float mx = lp.xMaxSpeed(), my = lp.yMaxSpeed(), mz = lp.zMaxSpeed();
+            toWorld(s, at[0], at[1], at[2], c);
             Quaternionf q = new Quaternionf(s.qx, s.qy, s.qz, s.qw);
-            if (lp.count() == 0) {
-                Vector3f d = q.transform(new Vector3f(dx, dy, dz));
-                dx = d.x;
-                dy = d.y;
-                dz = d.z;
-            }
-            Vector3f m = q.transform(new Vector3f(mx, my, mz));
-            ClientboundLevelParticlesPacket out = new ClientboundLevelParticlesPacket(lp.particle(), lp.overrideLimiter(), lp.alwaysShow(), c[0], c[1], c[2], dx, dy, dz, m.x, m.y, m.z, lp.count(), lp.randomizationType());
-            send(s, c, lp.overrideLimiter() ? 512 : 32, out, false);
+            send(s, c, Packets.far(lp) ? 512 : 32, Packets.moved(lp, c, q), false);
             return;
         }
         if (p instanceof ClientboundBlockEventPacket be) {

@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.Orient;
 import com.parallaxmc.engine.Structure;
@@ -24,7 +25,6 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.LadderBlock;
@@ -397,7 +397,7 @@ public final class Placement {
         Vec3 hit = fr.hit();
         ItemStack held = p.getInventory().getItemInMainHand();
         Material type = held.getType();
-        if (level.getBlockState(at).getBlock() instanceof AbstractBedBlock && !p.isSneaking()) {
+        if (BlockCompat.bed(level.getBlockState(at)) && !p.isSneaking()) {
             return yard.beds.bed(p, s, idx, at);
         }
         if (level.getBlockState(at).is(Blocks.DRAGON_EGG) && !(placing && p.isSneaking())) {

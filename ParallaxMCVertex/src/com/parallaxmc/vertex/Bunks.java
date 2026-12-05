@@ -1,5 +1,6 @@
 package com.parallaxmc.vertex;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.machines.Yard;
@@ -19,7 +20,6 @@ import net.kyori.adventure.text.Component;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
@@ -73,7 +73,7 @@ public final class Bunks {
     }
 
     public boolean start(Player p, Structure s, int head, Seats seats) {
-        if (p.isSleeping() || head < 0 || head >= s.n || !(s.states[head].getBlock() instanceof AbstractBedBlock)) {
+        if (p.isSleeping() || head < 0 || head >= s.n || !BlockCompat.bed(s.states[head])) {
             return false;
         }
         Bunk stale = bunks.remove(p.getUniqueId());
@@ -118,7 +118,7 @@ public final class Bunks {
         if (d.getAxis().isVertical()) {
             d = Direction.NORTH;
         }
-        return st.setValue(BlockStateProperties.HORIZONTAL_FACING, d).setValue(AbstractBedBlock.PART, BedPart.HEAD).setValue(AbstractBedBlock.OCCUPIED, true);
+        return st.setValue(BlockStateProperties.HORIZONTAL_FACING, d).setValue(BlockStateProperties.BED_PART, BedPart.HEAD).setValue(BlockStateProperties.OCCUPIED, true);
     }
 
     private static double[] spot(Structure s, int head, double up) {
@@ -178,7 +178,7 @@ public final class Bunks {
 
     private int headOf(Bunk b) {
         Structure s = b.s;
-        if (b.head < s.n && s.states[b.head].getBlock() instanceof AbstractBedBlock) {
+        if (b.head < s.n && BlockCompat.bed(s.states[b.head])) {
             return b.head;
         }
         return -1;

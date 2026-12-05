@@ -1,5 +1,6 @@
 package com.parallaxmc.render;
 
+import com.parallaxmc.engine.nms.Kinds;
 import com.parallaxmc.engine.DisplayPart;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Orient;
@@ -24,7 +25,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
@@ -339,12 +339,12 @@ public final class Renderer {
             for (int k = 0; k < s.visible.length; k++) {
                 int i = s.visible[k];
                 if (!s.adoptKnown.contains(s.displayIds[k])) {
-                    v.out.add(Net.spawn(s.displayIds[k], EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                    v.out.add(Net.spawn(s.displayIds[k], Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                 }
                 v.out.add(Net.data(s.displayIds[k], Net.blockDisplay(s.states[i], s.translation(i, q, true), s.rot(i, q), s.unitScale[k], it, e.viewRange)));
             }
             for (DisplayPart pt : s.parts) {
-                v.out.add(Net.spawn(pt.id, pt.def.item != null ? EntityTypes.ITEM_DISPLAY : EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                v.out.add(Net.spawn(pt.id, pt.def.item != null ? Kinds.ITEM_DISPLAY : Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                 v.out.add(Net.data(pt.id, Net.part(pt.def.block, pt.def.item, s.partTranslation(pt, q), s.partRotation(pt, q), pt.scale, it, e.viewRange, pt.def.rr)));
             }
             v.out.add(Net.passengers(s.rootId, v.riders(s)));
@@ -383,7 +383,7 @@ public final class Renderer {
                 int i = main.visible[k];
                 Vector3f tr = Orient.translation(main.o(i), main.vx[i], main.vy[i], main.vz[i], s.comX, s.comY, s.comZ, q0);
                 if (!old.contains(id)) {
-                    early.add(Net.spawn(id, EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                    early.add(Net.spawn(id, Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                     kept.add(id);
                 }
                 early.add(Net.data(id, Net.blockDisplay(main.states[i], tr, main.rot(i, q0), main.unitScale[k], it0, e.viewRange)));
@@ -658,15 +658,15 @@ public final class Renderer {
         Watch.drop(v, s);
         if (e.passengers) {
             double[] at = motion.rootAt(s, e.displayRiderOffset);
-            v.out.add(Net.spawn(s.rootId, EntityTypes.ITEM_DISPLAY, at[0], at[1], at[2]));
+            v.out.add(Net.spawn(s.rootId, Kinds.ITEM_DISPLAY, at[0], at[1], at[2]));
             v.out.add(Net.data(s.rootId, Net.root(it)));
             for (int k = 0; k < s.visible.length; k++) {
                 int i = s.visible[k];
-                v.out.add(Net.spawn(s.displayIds[k], EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                v.out.add(Net.spawn(s.displayIds[k], Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                 v.out.add(Net.data(s.displayIds[k], Net.blockDisplay(s.states[i], s.translation(i, q, true), s.rot(i, q), s.unitScale[k], it, range)));
             }
             for (DisplayPart pt : s.parts) {
-                v.out.add(Net.spawn(pt.id, pt.def.item != null ? EntityTypes.ITEM_DISPLAY : EntityTypes.BLOCK_DISPLAY, s.px, s.py, s.pz));
+                v.out.add(Net.spawn(pt.id, pt.def.item != null ? Kinds.ITEM_DISPLAY : Kinds.BLOCK_DISPLAY, s.px, s.py, s.pz));
                 v.out.add(Net.data(pt.id, Net.part(pt.def.block, pt.def.item, s.partTranslation(pt, q), s.partRotation(pt, q), pt.scale, it, range, pt.def.rr)));
             }
             v.out.add(Net.passengers(s.rootId, v.riders(s)));
@@ -674,7 +674,7 @@ public final class Renderer {
             for (int k = 0; k < s.visible.length; k++) {
                 int i = s.visible[k];
                 s.center(i, tmp);
-                v.out.add(Net.spawn(s.displayIds[k], EntityTypes.BLOCK_DISPLAY, tmp[0], tmp[1], tmp[2]));
+                v.out.add(Net.spawn(s.displayIds[k], Kinds.BLOCK_DISPLAY, tmp[0], tmp[1], tmp[2]));
                 v.out.add(Net.data(s.displayIds[k], Net.blockDisplay(s.states[i], s.translation(i, q, false), s.rot(i, q), it, range)));
             }
         }

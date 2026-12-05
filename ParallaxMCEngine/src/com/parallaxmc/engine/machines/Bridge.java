@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.WorldBlocks;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Lang;
@@ -26,7 +27,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CopperBulbBlock;
 import net.minecraft.world.level.block.NoteBlock;
 import net.minecraft.world.level.block.RedstoneLampBlock;
-import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.TntBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -172,7 +172,7 @@ public final class Bridge implements Listener {
     private static int intrinsic(ServerLevel lv, BlockPos pos, Direction toward, LongPredicate ours) {
         BlockState st = lv.getBlockState(pos);
         int raw = lv.getSignal(pos, toward);
-        if (!(st.getBlock() instanceof RedstoneWireBlock) || raw <= 0) {
+        if (!BlockCompat.wire(st) || raw <= 0) {
             return raw;
         }
         int best = 0;
@@ -182,7 +182,7 @@ public final class Bridge implements Listener {
                 continue;
             }
             BlockState ns = lv.getBlockState(nb);
-            if (ns.getBlock() instanceof RedstoneWireBlock) {
+            if (BlockCompat.wire(ns)) {
                 best = Math.max(best, ns.getValue(BlockStateProperties.POWER) - 1);
             } else {
                 best = Math.max(best, lv.getSignal(nb, dd));
@@ -190,7 +190,7 @@ public final class Bridge implements Listener {
             if (dd.getAxis().isHorizontal()) {
                 for (BlockPos diag : new BlockPos[] {nb.above(), nb.below()}) {
                     BlockState ds = lv.getBlockState(diag);
-                    if (ds.getBlock() instanceof RedstoneWireBlock && !ours.test(diag.asLong())) {
+                    if (BlockCompat.wire(ds) && !ours.test(diag.asLong())) {
                         best = Math.max(best, ds.getValue(BlockStateProperties.POWER) - 1);
                     }
                 }
@@ -260,8 +260,8 @@ public final class Bridge implements Listener {
                 continue;
             }
             BlockState mine = s.states[i];
-            boolean wireHere = mine.getBlock() instanceof RedstoneWireBlock;
-            boolean wireThere = there.getBlock() instanceof RedstoneWireBlock;
+            boolean wireHere = BlockCompat.wire(mine);
+            boolean wireThere = BlockCompat.wire(there);
             boolean pair = wireHere && wireThere;
             s.worldOfLocalGrid(s.vx[i] + 0.5f, s.vy[i] + 0.5f, s.vz[i] + 0.5f, c);
             long vk = BlockPos.containing(c[0], c[1], c[2]).asLong();
