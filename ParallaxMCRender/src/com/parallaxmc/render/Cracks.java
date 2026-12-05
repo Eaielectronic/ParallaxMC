@@ -18,30 +18,37 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
-import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 final class Cracks {
-    private static final float[][] SEGMENTS = {
-        {0.50f, 0.50f, 0.62f, 0.38f},
-        {0.50f, 0.50f, 0.36f, 0.58f},
-        {0.62f, 0.38f, 0.78f, 0.34f},
-        {0.36f, 0.58f, 0.24f, 0.74f},
-        {0.62f, 0.38f, 0.66f, 0.18f},
-        {0.50f, 0.50f, 0.55f, 0.72f},
-        {0.78f, 0.34f, 0.92f, 0.42f},
-        {0.24f, 0.74f, 0.10f, 0.70f},
-        {0.55f, 0.72f, 0.70f, 0.86f},
-        {0.36f, 0.58f, 0.18f, 0.46f}
+    private static final String[] MAP = {
+        "......99..8....7",
+        "..7776.....8...7",
+        "8....6.....8..5.",
+        ".8..6.......45..",
+        "..442.......4...",
+        ".8..2......4....",
+        "..8..11....37...",
+        "...55..00.3..77.",
+        ".75....3.0.666.9",
+        "7.....3..1...9.9",
+        ".9....3...12.9..",
+        ".....4.8.8..2...",
+        "....4..8.8..65..",
+        ".9996...8..6..5.",
+        "...6.....9.6...9",
+        "...6.....99....."
     };
-    private static final float WIDTH = 0.05f;
-    private static final float DEPTH = 0.01f;
-    private static final float LIFT = 0.003f;
+    private static final int[][][] STAGES = stages();
+    private static final float PIXEL = 1f / 16f;
+    private static final float DEPTH = 0.004f;
+    private static final float LIFT = 0.002f;
 
     private static final class Overlay {
         int voxel;
         int face;
+        int stage = -1;
         final List<DisplayPart> shown = new ArrayList<>();
     }
 
@@ -68,14 +75,17 @@ final class Cracks {
             o.face = face;
             overlays.put(s, o);
         }
-        int want = Math.min(SEGMENTS.length, stage + 1);
-        if (o.shown.size() >= want) {
+        int want = Math.min(STAGES.length - 1, stage);
+        if (o.stage >= want) {
             return;
         }
         List<DisplayPart> added = new ArrayList<>();
-        for (int k = o.shown.size(); k < want; k++) {
-            added.add(segment(s, voxel, face, SEGMENTS[k]));
+        for (int k = o.stage + 1; k <= want; k++) {
+            for (int[] r : STAGES[k]) {
+                added.add(pixels(s, voxel, face, r));
+            }
         }
+        o.stage = want;
         o.shown.addAll(added);
         attach(s, added);
     }
@@ -143,37 +153,84 @@ final class Cracks {
         }
     }
 
-    private static DisplayPart segment(Structure s, int voxel, int face, float[] seg) {
+    private static DisplayPart pixels(Structure s, int voxel, int face, int[] r) {
         int axis = face >> 1;
         boolean positive = (face & 1) == 1;
         int ua = axis == 0 ? 1 : 0;
         int va = axis == 2 ? 1 : 2;
-        Vector3f n = unit(axis, positive ? 1 : -1);
-        Vector3f u = unit(ua, 1);
-        Vector3f w = unit(va, 1);
-        Vector3f dir = new Vector3f(u).mul(seg[2] - seg[0]).add(new Vector3f(w).mul(seg[3] - seg[1]));
-        float len = dir.length() + WIDTH;
-        dir.normalize();
-        Vector3f side = new Vector3f(n).cross(dir);
-        Quaternionf r = new Quaternionf().setFromNormalized(new Matrix3f(dir, side, n));
-        Vector3f base = new Vector3f(s.vx[voxel], s.vy[voxel], s.vz[voxel]);
-        base.add(new Vector3f(u).mul((seg[0] + seg[2]) * 0.5f)).add(new Vector3f(w).mul((seg[1] + seg[3]) * 0.5f));
-        if (positive) {
-            base.add(n.x * n.x, n.y * n.y, n.z * n.z);
-        }
-        base.add(new Vector3f(n).mul(LIFT));
-        Vector3f corner = new Vector3f(base).sub(new Vector3f(dir).mul(len * 0.5f)).sub(new Vector3f(side).mul(WIDTH * 0.5f));
-        return new DisplayPart(def(), corner, r, new Vector3f(len, WIDTH, DEPTH), new Vector3f(), new Vector3f(0, 0, 1));
+        float[] corner = {s.vx[voxel], s.vy[voxel], s.vz[voxel]};
+        float[] size = new float[3];
+        corner[ua] += r[0] * PIXEL;
+        corner[va] += r[1] * PIXEL;
+        size[ua] = r[2] * PIXEL;
+        size[va] = r[3] * PIXEL;
+        size[axis] = DEPTH;
+        corner[axis] += positive ? 1f + LIFT : -LIFT - DEPTH;
+        return new DisplayPart(def(), new Vector3f(corner[0], corner[1], corner[2]), new Quaternionf(), new Vector3f(size[0], size[1], size[2]), new Vector3f(), new Vector3f(0, 0, 1));
     }
 
-    private static Vector3f unit(int axis, int sign) {
-        return new Vector3f(axis == 0 ? sign : 0, axis == 1 ? sign : 0, axis == 2 ? sign : 0);
+    private static int[][][] stages() {
+        int[][][] out = new int[10][][];
+        for (int k = 0; k < out.length; k++) {
+            boolean[][] left = new boolean[16][16];
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    left[y][x] = MAP[y].charAt(x) == (char) ('0' + k);
+                }
+            }
+            List<int[]> rects = new ArrayList<>();
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    if (left[y][x]) {
+                        rects.add(take(left, x, y));
+                    }
+                }
+            }
+            out[k] = rects.toArray(new int[0][]);
+        }
+        return out;
+    }
+
+    private static int[] take(boolean[][] left, int x, int y) {
+        int w = 1;
+        while (x + w < 16 && left[y][x + w]) {
+            w++;
+        }
+        int h = 1;
+        while (y + h < 16 && row(left, x, y + h, w)) {
+            h++;
+        }
+        if (h == 1) {
+            int tall = 1;
+            while (y + tall < 16 && left[y + tall][x]) {
+                tall++;
+            }
+            if (tall > w) {
+                w = 1;
+                h = tall;
+            }
+        }
+        for (int j = 0; j < h; j++) {
+            for (int i = 0; i < w; i++) {
+                left[y + j][x + i] = false;
+            }
+        }
+        return new int[] {x, y, w, h};
+    }
+
+    private static boolean row(boolean[][] left, int x, int y, int w) {
+        for (int i = 0; i < w; i++) {
+            if (!left[y][x + i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Models.PartDef def() {
         if (def == null) {
             def = new Models.PartDef();
-            def.block = Models.state(Material.BLACK_CONCRETE);
+            def.block = Models.state(Material.BLACK_STAINED_GLASS);
         }
         return def;
     }

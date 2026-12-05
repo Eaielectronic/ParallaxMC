@@ -3,7 +3,9 @@ package com.parallaxmc.engine.ui;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Structure;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -21,6 +23,8 @@ import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.Particle;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
@@ -33,6 +37,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.util.Vector;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 public final class Mining implements Listener {
     private static final int MAX_STEP = 5;
@@ -63,6 +68,7 @@ public final class Mining implements Listener {
 
     private final Host plugin;
     private final Map<UUID, Session> sessions = new HashMap<>();
+    private Occupancy occupancy;
     private int nextSource = -1_900_000;
 
     public Mining(Host plugin) {
@@ -153,7 +159,7 @@ public final class Mining implements Listener {
         int stage = Math.min(9, (int) (m.progress * 10f));
         if (stage != m.stage) {
             m.stage = stage;
-            Location grid = aligned(s, voxel, c) ? new Location(w, Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2])) : null;
+            Location grid = s.solid || exact(s, voxel, c) ? new Location(w, Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2])) : null;
             if (grid == null && !s.solid && m.face >= 0) {
                 m.shape = s;
                 plugin.engine.render.crack(s, voxel, m.face, stage);
@@ -174,36 +180,120 @@ public final class Mining implements Listener {
 
     private void proxy(Player p, Structure s, int voxel, BlockState state, double[] c, double[] at, Session m) {
         World w = s.world.world;
-        Location eye = p.getEyeLocation();
-        Vector d = eye.getDirection();
-        boolean exact = aligned(s, voxel, c) && Math.abs(Math.abs(s.quat().w) - 1f) < 0.001f;
-        double x, y, z;
-        if (exact) {
-            x = c[0];
-            y = c[1];
-            z = c[2];
-        } else {
-            double[] h = at != null ? at : c;
-            double back = at != null ? 0.05 : 0.55;
-            x = h[0] - d.getX() * back;
-            y = h[1] - d.getY() * back;
-            z = h[2] - d.getZ() * back;
-        }
-        Location cell = new Location(w, Math.floor(x), Math.floor(y), Math.floor(z));
-        if (cell.equals(m.proxy)) {
+        boolean exact = exact(s, voxel, c);
+        Location cell = exact ? new Location(w, Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2])) : hidden(p, s, at != null ? at : c);
+        if (cell == null || cell.equals(m.proxy)) {
             return;
         }
-        org.bukkit.block.Block b = cell.getBlock();
-        boolean free = b.getCollisionShape().getBoundingBoxes().isEmpty() && !p.getBoundingBox().overlaps(cell.toVector(), cell.toVector().add(new Vector(1, 1, 1)));
+        if (exact && !free(p, cell)) {
+            unproxy(p, m);
+            return;
+        }
         unproxy(p, m);
-        if (!free) {
-            return;
-        }
         m.proxy = cell;
         m.locked = true;
         m.shown = exact ? CraftBlockData.createData(state) : Material.BARRIER.createBlockData();
         m.sent = Bukkit.getCurrentTick();
         p.sendBlockChange(cell, m.shown);
+    }
+
+    private Location hidden(Player p, Structure s, double[] hit) {
+        Location eye = p.getEyeLocation();
+        Vector d = eye.getDirection().normalize();
+        double ex = eye.getX(), ey = eye.getY(), ez = eye.getZ();
+        double along = (hit[0] - ex) * d.getX() + (hit[1] - ey) * d.getY() + (hit[2] - ez) * d.getZ();
+        AttributeInstance range = p.getAttribute(Attribute.BLOCK_INTERACTION_RANGE);
+        double reach = (range != null ? range.getValue() : 4.5) - 0.05;
+        Occupancy occ = occupancy(s);
+        Location best = null;
+        int bestScore = -1;
+        long last = Long.MIN_VALUE;
+        for (double depth = -0.05; depth >= -0.6; depth -= 0.05) {
+            double t = along + depth;
+            int bx = (int) Math.floor(ex + d.getX() * t), by = (int) Math.floor(ey + d.getY() * t), bz = (int) Math.floor(ez + d.getZ() * t);
+            long key = BlockPos.asLong(bx, by, bz);
+            if (key == last) {
+                continue;
+            }
+            last = key;
+            if (entry(ex, ey, ez, d, bx, by, bz) > reach) {
+                continue;
+            }
+            Location cell = new Location(s.world.world, bx, by, bz);
+            if (!free(p, cell)) {
+                continue;
+            }
+            int score = occ.covered(s, bx, by, bz);
+            if (score > bestScore) {
+                bestScore = score;
+                best = cell;
+            }
+        }
+        return best;
+    }
+
+    private static double entry(double ex, double ey, double ez, Vector d, int bx, int by, int bz) {
+        double near = 0;
+        double[] o = {ex, ey, ez};
+        double[] dir = {d.getX(), d.getY(), d.getZ()};
+        int[] lo = {bx, by, bz};
+        for (int a = 0; a < 3; a++) {
+            if (Math.abs(dir[a]) < 1e-9) {
+                continue;
+            }
+            double t0 = (lo[a] - o[a]) / dir[a], t1 = (lo[a] + 1 - o[a]) / dir[a];
+            near = Math.max(near, Math.min(t0, t1));
+        }
+        return near;
+    }
+
+    private static boolean free(Player p, Location cell) {
+        org.bukkit.block.Block b = cell.getBlock();
+        return b.getCollisionShape().getBoundingBoxes().isEmpty() && !p.getBoundingBox().overlaps(cell.toVector(), cell.toVector().add(new Vector(1, 1, 1)));
+    }
+
+    private Occupancy occupancy(Structure s) {
+        if (occupancy == null || occupancy.vx != s.vx || occupancy.n != s.n) {
+            occupancy = new Occupancy(s);
+        }
+        return occupancy;
+    }
+
+    private static final class Occupancy {
+        private static final int STEPS = 6;
+        final short[] vx;
+        final int n;
+        final Set<Long> cells = new HashSet<>();
+
+        Occupancy(Structure s) {
+            vx = s.vx;
+            n = s.n;
+            for (int i = 0; i < s.n; i++) {
+                cells.add(BlockPos.asLong(s.vx[i], s.vy[i], s.vz[i]));
+            }
+        }
+
+        int covered(Structure s, int bx, int by, int bz) {
+            Quaternionf inv = s.quat().conjugate(new Quaternionf());
+            Vector3f v = new Vector3f();
+            double[] q = new double[3];
+            int in = 0;
+            for (int e = 0; e < 12; e++) {
+                int axis = e >> 2;
+                int a = (axis + 1) % 3, b = (axis + 2) % 3;
+                for (int k = 0; k <= STEPS; k++) {
+                    q[axis] = 0.02 + 0.96 * k / STEPS;
+                    q[a] = (e & 1) == 0 ? 0.0 : 1.0;
+                    q[b] = (e & 2) == 0 ? 0.0 : 1.0;
+                    v.set((float) (bx + q[0] - s.px), (float) (by + q[1] - s.py), (float) (bz + q[2] - s.pz));
+                    inv.transform(v);
+                    if (cells.contains(BlockPos.asLong((int) Math.floor(v.x + s.comX), (int) Math.floor(v.y + s.comY), (int) Math.floor(v.z + s.comZ)))) {
+                        in++;
+                    }
+                }
+            }
+            return in;
+        }
     }
 
     private static void unproxy(Player p, Session m) {
@@ -315,6 +405,10 @@ public final class Mining implements Listener {
             return dy > 0 ? 3 : 2;
         }
         return dz > 0 ? 5 : 4;
+    }
+
+    private static boolean exact(Structure s, int voxel, double[] c) {
+        return aligned(s, voxel, c) && Math.abs(Math.abs(s.quat().w) - 1f) < 0.001f;
     }
 
     private static boolean aligned(Structure s, int voxel, double[] c) {
