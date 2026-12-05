@@ -21,6 +21,7 @@ public final class Cuts {
     private int now;
     private final double[] lp = new double[3];
     private final double[] wp = new double[3];
+    private final Grid<Structure> near = new Grid<>();
 
     public void add(World w, List<BlockPos> cells, boolean wasCovered) {
         Long2IntOpenHashMap map = pending.computeIfAbsent(w, k -> new Long2IntOpenHashMap());
@@ -43,6 +44,10 @@ public final class Cuts {
                 it.remove();
                 continue;
             }
+            near.clear();
+            for (Structure s : sw.bodies.values()) {
+                near.add(s, s.px, s.py, s.pz, s.radius + 1);
+            }
             var cells = en.getValue().long2IntEntrySet().iterator();
             while (cells.hasNext()) {
                 var c = cells.next();
@@ -62,7 +67,7 @@ public final class Cuts {
 
     private boolean covered(SimWorld sw, long k) {
         double cx = BlockPos.getX(k) + 0.5, cy = BlockPos.getY(k) + 0.5, cz = BlockPos.getZ(k) + 0.5;
-        for (Structure s : sw.bodies.values()) {
+        for (Structure s : near.at(cx, cy, cz)) {
             double dx = cx - s.px, dy = cy - s.py, dz = cz - s.pz;
             if (dx * dx + dy * dy + dz * dz > (s.radius + 1) * (s.radius + 1)) {
                 continue;

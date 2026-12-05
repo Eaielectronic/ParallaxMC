@@ -55,7 +55,7 @@ These blocks are in the Blocks category of the menu, with the amounts listed the
 | Propeller | Observer | Pushes towards its eye face, and spins with the thrust. |
 | Hidden engine | Blast furnace | Pushes towards its front face, with no visible propeller. |
 | Thruster | Dispenser | Pushes towards its face, which can point up. |
-| Seat | Upright stairs (bottom half) | Right-click to sit. The first seat of a vehicle is the pilot seat. |
+| Seat | Upright stairs (bottom half) | Right-click with an empty hand to sit. With a block in hand, the click places the block, so stairs used as a roof don't make you sit. The first seat of a vehicle is the pilot seat. |
 | Wheel | Black concrete | Assemble it on its own in wheel mode, then link it to the chassis with a motor hinge. The suspension is automatic. |
 | Slime glue | Slime block | Elastic, it bounces. Makes a spring link in a soft structure. |
 | Honey glue | Honey block | Makes a damper link in a soft structure. It uses the same physical material as slime in the physics table. |
@@ -100,7 +100,7 @@ Other link commands:
 
 ### Sitting
 
-- Right-click a seat (upright stairs) on a structure to sit on it.
+- Right-click a seat (upright stairs) on a structure with an empty hand to sit on it.
 - Right-click a vehicle to drive it. A vehicle with no pilot gives you the pilot seat. A structure with a drive joint can be driven too.
 - `/parallax seat` puts you on a seat near you. `/parallax pilot` puts you in the pilot seat of the structure you're carried by, or of the nearest dynamic structure within 16 blocks.
 - Shift gets you up, and driving stops when you stand.
@@ -202,6 +202,7 @@ On the deck, walking uses the real shapes of the structure's blocks, in the stru
 Boarding and leaving:
 
 - You can board under a low ceiling, in a room two blocks high.
+- You only board when you stand on the ground, not while jumping or falling, and never on a structure tilted by more than 45 degrees (one that lies on its side, for example). If you're already on the deck when the structure tilts, you stay in deck mode.
 - You leave the deck by walking or jumping off the edge. As soon as no part of the structure is under you, you're released where you are, with the structure's speed. No teleport involved. Stepping onto world ground releases you too, with no hover.
 - In `auto`, `automid` and `move` modes, you're released after `players.deck-calm-ticks` once the structure is calm. You only hover a moment when you're released standing on the structure itself, while the collision boxes arrive.
 - In creative, or anywhere flight is allowed, a double jump on a deck starts you flying.
@@ -334,7 +335,7 @@ A slope's steepness is measured over the whole surface around the player, not ov
 
 In survival, breaking a block on a structure works like breaking one in the world. Hold the attack button on the block. The break takes the same time as in vanilla: it depends on the block's hardness, your tool and its enchantments, Haste and Mining Fatigue, and whether you're under water or in the air. Cracks appear on the block, and the hit sound plays. The block drops its normal loot only with the right tool. A stone block mined by hand drops nothing. The tool loses durability. Let go of the button, or look at another block, and the progress and the cracks go away.
 
-Cracks show up on blocks that sit on the block grid, which is the case for structures at rest. On a structure that's moving or tilted, the progress shows in the action bar, along with the hit particles. Hitting again keeps the progress going.
+On a structure that sits on the block grid, which is the case for structures at rest, the real Minecraft cracks show on the block. On a structure that's moving or tilted, thin dark crack lines grow on the face you mine and follow the block as it moves, and the progress also shows in the action bar, with the hit particles. Holding the button keeps mining, like on a world block: while you mine, the plugin places an invisible block for you only, in the cell you aim at, so your client keeps mining. It goes away as soon as you let go.
 
 In creative, a block on a structure breaks straight away. In adventure mode it can't be broken. Breaking and placing need the `parallaxmc.build` permission.
 

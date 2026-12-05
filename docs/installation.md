@@ -19,7 +19,7 @@ java --enable-native-access=ALL-UNNAMED -jar server.jar nogui
 ## Installing the all-in-one jar
 
 1. Stop the server.
-2. Copy `ParallaxMC.jar` into `plugins/`.
+2. Copy `ParallaxMC.jar` into `plugins/`. In a release, its file name carries the plugin version and the Minecraft version, for example `ParallaxMC-1.0.3-mc26.3.jar`. Take the one for your server version. The same goes for the other jars below.
 3. Start the server.
 
 If it worked, the console shows this:

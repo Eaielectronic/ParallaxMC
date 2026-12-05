@@ -7,6 +7,7 @@ import com.parallaxmc.engine.physics.Cmd;
 import com.parallaxmc.engine.physics.Collision;
 import com.parallaxmc.engine.physics.SimWorld;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -55,6 +56,8 @@ public final class Support {
     public static boolean enabled = true;
     public int carried;
     private Set<UUID> loaded = new HashSet<>();
+    private final Grid<Entity> entities = new Grid<>();
+    private final List<Entity> found = new ArrayList<>();
     private Set<UUID> loading = new HashSet<>();
 
     public Support(Host plugin) {
@@ -86,13 +89,21 @@ public final class Support {
             if (yard.test(sw.world) || sw.world.getPlayers().isEmpty()) {
                 continue;
             }
+            List<Player> players = sw.world.getPlayers();
+            double[] px = new double[players.size()], pz = new double[players.size()];
+            for (int i = 0; i < px.length; i++) {
+                Location pl = players.get(i).getLocation();
+                px[i] = pl.getX();
+                pz[i] = pl.getZ();
+            }
+            boolean indexed = false;
             for (Structure s : sw.bodies.values().toArray(new Structure[0])) {
                 if (!s.hasInfo || s.solid || s.n == 0) {
                     continue;
                 }
                 boolean near = false;
-                for (Player p : sw.world.getPlayers()) {
-                    double dx = p.getLocation().getX() - s.px, dz = p.getLocation().getZ() - s.pz;
+                for (int i = 0; i < px.length; i++) {
+                    double dx = px[i] - s.px, dz = pz[i] - s.pz;
                     if (dx * dx + dz * dz < (s.radius + 64) * (s.radius + 64)) {
                         near = true;
                         break;
@@ -106,17 +117,35 @@ public final class Support {
                 if (up.y < 0.7f) {
                     continue;
                 }
-                double r = s.radius + 1.5;
-                List<Entity> list = (List<Entity>) sw.world.getNearbyEntities(new Location(sw.world, s.px, s.py, s.pz), r, r, r);
-                if (list.isEmpty()) {
+                if (!indexed) {
+                    indexed = true;
+                    entities.clear();
+                    for (Entity e : sw.world.getEntities()) {
+                        if (carriable(e)) {
+                            Location el = e.getLocation();
+                            entities.add(e, el.getX(), el.getY(), el.getZ(), 0);
+                        }
+                    }
+                }
+                if (entities.isEmpty()) {
+                    continue;
+                }
+                double r = s.radius + 2.5;
+                found.clear();
+                entities.near(s.px, s.py, s.pz, r, e -> {
+                    Location el = e.getLocation();
+                    if (Math.abs(el.getX() - s.px) <= r && Math.abs(el.getY() - s.py) <= r && Math.abs(el.getZ() - s.pz) <= r) {
+                        found.add(e);
+                    }
+                });
+                if (found.isEmpty()) {
                     continue;
                 }
                 Long2IntOpenHashMap cells = s.cells();
-                for (Entity e : list) {
-                    if (!carriable(e) || !e.isValid()) {
-                        continue;
+                for (Entity e : found) {
+                    if (e.isValid()) {
+                        carry(s, e, cells, q);
                     }
-                    carry(s, e, cells, q);
                 }
             }
         }
