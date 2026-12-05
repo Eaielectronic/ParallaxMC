@@ -98,8 +98,15 @@ impl World {
     }
 
     pub(super) fn insert_section(&mut self, key: IVec3, mut sec: Section) {
-        self.drop_section(key);
         self.requested.remove(&key);
+        let tick = self.tick;
+        if let Some(old) = self.sections.get_mut(&key) {
+            if old.uniform == sec.uniform && old.classes == sec.classes {
+                old.last_used = tick;
+                return;
+            }
+        }
+        self.drop_section(key);
         let base = self.to_local(key.as_dvec3() * 16.0);
         for lane in 0..2 {
             for shape in sec.shapes.iter() {
@@ -110,12 +117,16 @@ impl World {
             }
         }
         self.sections.insert(key, sec);
-        let center = key.as_dvec3() * 16.0 + DVec3::splat(8.0);
+        let lo = key.as_dvec3() * 16.0 - DVec3::splat(1.0);
+        let hi = lo + DVec3::splat(18.0);
         let ids: Vec<i32> = self.bodies.keys().copied().collect();
         let mut woken: Vec<i32> = Vec::new();
         for id in ids {
             let b = &self.bodies[&id];
-            let near = self.body_world_pose(b).0.distance(center) < b.radius as f64 + 14.5;
+            let aabb = self.lanes[b.lane].colliders[b.collider].compute_aabb();
+            let mn = self.to_world(aabb.mins);
+            let mx = self.to_world(aabb.maxs);
+            let near = mx.x >= lo.x && mn.x <= hi.x && mx.y >= lo.y && mn.y <= hi.y && mx.z >= lo.z && mn.z <= hi.z;
             if b.waiting || near {
                 let (lane, handle) = (b.lane, b.handle);
                 if self.lanes[lane].bodies[handle].is_sleeping() {

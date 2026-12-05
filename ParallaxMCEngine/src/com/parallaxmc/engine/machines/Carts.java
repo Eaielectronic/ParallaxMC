@@ -4,6 +4,7 @@ import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.nms.CartItems;
 import com.parallaxmc.engine.physics.SimWorld;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -101,19 +102,28 @@ public final class Carts implements Listener {
             if (yard.isYard(sw.world) || sw.world.getPlayers().isEmpty()) {
                 continue;
             }
+            Collection<Minecart> carts = sw.world.getEntitiesByClass(Minecart.class);
+            if (carts.isEmpty()) {
+                continue;
+            }
             for (Structure s : sw.bodies.values().toArray(new Structure[0])) {
                 if (s.hasInfo && s.n > 0) {
-                    adoptNear(s);
+                    adoptNear(s, carts);
                 }
             }
         }
     }
 
-    private void adoptNear(Structure s) {
-        World w = s.world.world;
-        double r = s.radius + 2;
-        for (Entity e : w.getNearbyEntities(new Location(w, s.px, s.py, s.pz), r, r, r, e -> e instanceof Minecart)) {
+    private void adoptNear(Structure s, Collection<Minecart> carts) {
+        double r = s.radius + 3;
+        for (Minecart e : carts) {
+            if (!e.isValid()) {
+                continue;
+            }
             AbstractMinecart m = (AbstractMinecart) ((CraftEntity) e).getHandle();
+            if (Math.abs(m.getX() - s.px) > r || Math.abs(m.getY() - s.py) > r || Math.abs(m.getZ() - s.pz) > r) {
+                continue;
+            }
             Cart c = byReal.get(e.getUniqueId());
             if (c != null) {
                 if (c.s != s) {

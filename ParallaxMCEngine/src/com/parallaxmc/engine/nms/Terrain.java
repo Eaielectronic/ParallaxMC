@@ -180,11 +180,13 @@ public final class Terrain {
             return 0;
         }
         LongOpenHashSet ghosts = ghostsIn(level, sx, sy, sz);
-        if (ghosts == null) {
-            int fast = raw(sec);
-            if (fast != Integer.MIN_VALUE) {
+        int fast = raw(sec);
+        if (fast != Integer.MIN_VALUE) {
+            if (ghosts == null) {
                 return fast;
             }
+            int mixed = fast * 31 + 0x5bd1e995 * (1 + GHOST_SECTIONS.get(level).get(SectionPos.asLong(sx, sy, sz)));
+            return mixed == Integer.MIN_VALUE || mixed == 0 ? 3 : mixed;
         }
         int h = 1;
         for (int y = 0; y < 16; y++) {

@@ -174,6 +174,8 @@ public final class Colliders {
         }
     }
 
+    private static final float[] DRY_PROBES = {0f, -0.49f};
+
     public void pocketsWorld(SimWorld sw) {
         List<Player> ps = sw.world.getPlayers();
         for (Structure s : sw.bodies.values()) {
@@ -200,6 +202,10 @@ public final class Colliders {
                 s.pocketSeen = new Long2IntOpenHashMap();
             }
             BlockPos.MutableBlockPos bp = new BlockPos.MutableBlockPos();
+            if (dry && s.pocketSeen.isEmpty() && !wetNear(sw, s, bp)) {
+                s.pocketTick = sw.tick;
+                continue;
+            }
             long lastKey = Long.MIN_VALUE;
             int ahead = s.moved ? s.batch + 2 : 0;
             for (int dt = 0; dt <= ahead; dt += 2) {
@@ -235,6 +241,26 @@ public final class Colliders {
             }
             s.pocketTick = sw.tick;
         }
+    }
+
+    private boolean wetNear(SimWorld sw, Structure s, BlockPos.MutableBlockPos bp) {
+        long last = Long.MIN_VALUE;
+        for (long pk : s.pocket) {
+            for (float dy : DRY_PROBES) {
+                Structure.localToWorld(Shapes.unX(pk) + 0.5f - s.comX, Shapes.unY(pk) + 0.5f + dy - s.comY, Shapes.unZ(pk) + 0.5f - s.comZ, s.px, s.py, s.pz, s.qx, s.qy, s.qz, s.qw, tmp);
+                bp.set((int) Math.floor(tmp[0]), (int) Math.floor(tmp[1]), (int) Math.floor(tmp[2]));
+                long k = bp.asLong();
+                if (k == last) {
+                    continue;
+                }
+                last = k;
+                BlockState st = sw.level.getBlockStateIfLoaded(bp);
+                if (st != null && !st.getFluidState().isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public void pockets(SimWorld sw, Rider v, Player p) {

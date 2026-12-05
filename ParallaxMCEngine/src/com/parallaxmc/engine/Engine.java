@@ -690,8 +690,15 @@ public final class Engine {
             while (d.hasNext() && budget > 0) {
                 long k = d.nextLong();
                 d.remove();
-                if (sw.loaded.contains(k) && Terrain.encode(sw.level, SimWorld.keyX(k), SimWorld.keyY(k), SimWorld.keyZ(k), c)) {
-                    sw.hashes.put(k, Terrain.hash(sw.level, SimWorld.keyX(k), SimWorld.keyY(k), SimWorld.keyZ(k)));
+                if (!sw.loaded.contains(k)) {
+                    continue;
+                }
+                int h = Terrain.hash(sw.level, SimWorld.keyX(k), SimWorld.keyY(k), SimWorld.keyZ(k));
+                if (h != Integer.MIN_VALUE && sw.hashes.containsKey(k) && h == sw.hashes.get(k)) {
+                    continue;
+                }
+                if (Terrain.encode(sw.level, SimWorld.keyX(k), SimWorld.keyY(k), SimWorld.keyZ(k), c)) {
+                    sw.hashes.put(k, h);
                     budget--;
                 }
             }
