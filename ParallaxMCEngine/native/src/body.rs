@@ -253,6 +253,7 @@ pub struct Body {
     pub probes: Vec<Vec3>,
     pub settled: bool,
     pub calm: u16,
+    pub heaped: bool,
     pub rest: u16,
     pub left_rest: u32,
     pub rest_pos: DVec3,

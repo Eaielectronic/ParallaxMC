@@ -6,6 +6,8 @@ import com.parallaxmc.engine.nms.Frame;
 import com.parallaxmc.engine.nms.Net;
 import com.parallaxmc.engine.player.Session;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
@@ -21,6 +23,8 @@ final class Motion {
     Motion(Renderer renderer) {
         this.renderer = renderer;
     }
+
+    private final Map<Structure, float[]> coms = new WeakHashMap<>();
 
     public Frame frame(Structure s) {
         if (s.frame != null) {
@@ -67,6 +71,13 @@ final class Motion {
             }
             q = shown(s, s.quat());
         }
+        if (comShifted(s)) {
+            if (!rot) {
+                rot = true;
+                s.markRotationSent();
+                q = shown(s, s.quat());
+            }
+        }
         Frame l;
         if (renderer.e.passengers) {
             l = new Frame(1);
@@ -98,6 +109,15 @@ final class Motion {
         }
         s.frame = l;
         return l;
+    }
+
+    private boolean comShifted(Structure s) {
+        float[] c = coms.get(s);
+        if (c != null && c[0] == s.comX && c[1] == s.comY && c[2] == s.comZ) {
+            return false;
+        }
+        coms.put(s, new float[] {s.comX, s.comY, s.comZ});
+        return c != null;
     }
 
     Frame rootRot(Structure s) {

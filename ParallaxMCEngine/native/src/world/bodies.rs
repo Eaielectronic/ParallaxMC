@@ -81,6 +81,7 @@ impl World {
             probes: Vec::new(),
             settled: false,
             calm: 0,
+            heaped: false,
             rest: 0,
             left_rest: 0,
             rest_pos: com_world,
@@ -129,6 +130,10 @@ impl World {
         for jid in gone {
             self.remove_joint(jid);
         }
+        if let Some(b) = self.bodies.get(&id) {
+            let (lo, hi) = self.world_aabb(b, 0.6);
+            self.unsettle_near(lo, hi, "voisin-retire");
+        }
         if let Some(b) = self.bodies.remove(&id) {
             self.lanes[b.lane].remove_body_with_colliders(b.handle, true);
             self.removed.push(id);
@@ -136,6 +141,7 @@ impl World {
     }
 
     pub(super) fn teleport_body(&mut self, id: i32, grid_origin: DVec3, rot: Quat) {
+        self.unsettle(id);
         let Some(b) = self.bodies.get(&id) else { return };
         let com_world = grid_origin + (rot * b.proto.com).as_dvec3();
         let lp = self.to_local(com_world);
@@ -158,6 +164,7 @@ impl World {
         let collider = self.lanes[b.lane].insert_collider(collider_builder(&b.proto), Some(handle));
         b.handle = handle;
         b.collider = collider;
+        b.heaped = false;
         b.prev_pos = at;
         b.prev_rot = rot;
     }
@@ -188,6 +195,7 @@ impl World {
         b.lane = lane;
         b.handle = handle;
         b.collider = collider;
+        b.heaped = false;
     }
 
     pub(super) fn world_aabb(&self, b: &Body, margin: f64) -> (DVec3, DVec3) {

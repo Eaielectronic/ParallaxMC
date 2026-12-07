@@ -85,9 +85,21 @@ pub fn offer(cubes: &[Cube], view: &View, me: &Body, body: i32, held: &impl Fn(&
     }
 }
 
+const PEN: f64 = 0.02;
+
+fn under_foot(f: DVec3, x: f64, z: f64, top: f64, size: f64, was: Option<f64>) -> f64 {
+    let h = size * 0.5;
+    let over = (x - f.x).abs() < h + SIDE && (z - f.z).abs() < h + SIDE;
+    match was {
+        Some(w) if over && top > w && top > f.y && top - f.y <= PEN && top - size < f.y => w,
+        _ => top,
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Slots {
     pub lag: bool,
+    pub foot: Option<DVec3>,
     keys: Vec<Option<Key>>,
     sent: Vec<Option<Placed>>,
     want: Vec<Option<Placed>>,
@@ -98,7 +110,7 @@ pub struct Slots {
 
 impl Slots {
     pub fn new(n: usize) -> Slots {
-        Slots { lag: true, keys: vec![None; n], sent: vec![None; n], want: vec![None; n], shown: vec![None; n], stats: [0; 6], earlier: parallaxmc_engine::fast::FastMap::default() }
+        Slots { lag: true, foot: None, keys: vec![None; n], sent: vec![None; n], want: vec![None; n], shown: vec![None; n], stats: [0; 6], earlier: parallaxmc_engine::fast::FastMap::default() }
     }
 
     pub fn len(&self) -> usize {
@@ -221,6 +233,8 @@ impl Slots {
                     Some((p, z)) if z == size && (pos.x - p.x).abs() < KEEP_XZ && (pos.z - p.z).abs() < KEEP_XZ => (p.x, p.z),
                     _ => (pos.x, pos.z),
                 };
+                let was = self.sent[s].filter(|(_, z)| *z == size).map(|(p, z)| p.y + z as f64);
+                let q = self.foot.map_or(q, |f| under_foot(f, qx, qz, q, size as f64, was));
                 self.want[s] = Some((DVec3::new(qx, q - size as f64, qz), size));
             }
         }

@@ -95,6 +95,7 @@ pub unsafe extern "C" fn pmc_body_mass(e: *const World, id: i32) -> f32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pmc_body_apply_impulse(e: *mut World, id: i32, ix: f32, iy: f32, iz: f32, px: f64, py: f64, pz: f64) -> bool {
     let Some(e) = (unsafe { e.as_mut() }) else { return false };
+    e.unsettle(id);
     let Some(b) = e.bodies.get(&id) else { return false };
     let (lane, handle) = (b.lane, b.handle);
     let local = (DVec3::new(px, py, pz) - e.origin).as_vec3();

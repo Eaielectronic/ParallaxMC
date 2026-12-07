@@ -9,6 +9,8 @@ use crate::layer::{Layer, Plain};
 use crate::proto::{Reader, Writer};
 use crate::terrain::{self, Section};
 
+pub use config::Config;
+
 pub const ABI: u32 = 1;
 
 pub const OUT_HEADER: u8 = 1;
@@ -29,46 +31,6 @@ pub const STATE_SLEEPING: u8 = 1;
 pub const STATE_FROZEN: u8 = 2;
 pub const STATE_SLOW: u8 = 3;
 pub const STATE_WAITING: u8 = 4;
-
-pub struct Config {
-    pub gravity: f32,
-    pub substeps: u32,
-    pub solver_iters: usize,
-    pub fast_radius: f32,
-    pub sim_radius: f32,
-    pub slot_count: usize,
-    pub box_reach: f32,
-    pub player_mass: f32,
-    pub buoyancy: bool,
-    pub weight: bool,
-    pub slow_period: u32,
-    pub max_requests: usize,
-    pub section_ttl: u32,
-    pub water_density: f32,
-    pub water_drag: f32,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            gravity: -9.81 * 2.0,
-            substeps: 1,
-            solver_iters: 8,
-            fast_radius: 48.0,
-            sim_radius: 128.0,
-            slot_count: 240,
-            box_reach: 15.0,
-            player_mass: 80.0,
-            buoyancy: true,
-            weight: true,
-            slow_period: 4,
-            max_requests: 48,
-            section_ttl: 400,
-            water_density: 1000.0,
-            water_drag: 900.0,
-        }
-    }
-}
 
 pub struct Presence {
     pub pos: DVec3,
@@ -255,7 +217,9 @@ mod debug;
 mod forces;
 mod joints;
 mod output;
+mod config;
 mod sections;
+mod settle;
 mod solve;
 mod wheels;
 
@@ -385,6 +349,8 @@ impl<L: Layer> Engine<L> {
         w.thermals();
         w.lap("gate_joints");
         w.gate_joints();
+        w.lap("settle");
+        w.keep_heaps_asleep();
         w.lap("drive_proxies");
         let mut hooks = PairFilter { pairs: HashSet::new() };
         layer.proxies(w, &mut hooks.pairs);
@@ -414,9 +380,12 @@ impl<L: Layer> Engine<L> {
         let mut proxies = HashSet::new();
         layer.holds(w, &mut carried, &mut proxies);
         w.calm_and_rescue(&carried, &proxies);
+        w.lap("settle_heaps");
+        w.settle_heaps(&proxies);
         w.lap("update_rest");
         w.update_rest();
         layer.react(w);
+        w.lap("diag");
         if crate::diag::on() {
             let mut rev: HashMap<(usize, RigidBodyHandle), String> = HashMap::new();
             layer.labels(w, &mut rev);
@@ -566,6 +535,7 @@ impl<L: Layer> Engine<L> {
                     let id = r.i32()?;
                     let lin = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
                     let ang = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+                    w.unsettle(id);
                     if let Some(b) = w.bodies.get_mut(&id) {
                         let rb = &mut w.lanes[b.lane].bodies[b.handle];
                         if rb.is_kinematic() {
@@ -584,6 +554,7 @@ impl<L: Layer> Engine<L> {
                     let imp = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
                     let pt = DVec3::new(r.f64()?, r.f64()?, r.f64()?);
                     let lp = w.to_local(pt);
+                    w.unsettle(id);
                     if let Some(b) = w.bodies.get(&id) {
                         w.lanes[b.lane].bodies[b.handle].apply_impulse_at_point(imp, lp, true);
                     }
@@ -597,6 +568,7 @@ impl<L: Layer> Engine<L> {
                         b.torque = t;
                         if f != Vec3::ZERO || t != Vec3::ZERO {
                             w.lanes[b.lane].bodies[b.handle].wake_up(true);
+                            w.unsettle(id);
                         }
                     }
                 }
@@ -645,6 +617,7 @@ impl<L: Layer> Engine<L> {
                 13 => {
                     let id = r.i32()?;
                     let g = r.f32()?;
+                    w.unsettle(id);
                     if let Some(b) = w.bodies.get_mut(&id) {
                         b.gravity_scale = g;
                         w.lanes[b.lane].bodies[b.handle].set_gravity_scale(g, true);
@@ -655,10 +628,12 @@ impl<L: Layer> Engine<L> {
                     if let Some(b) = w.bodies.get(&id) {
                         w.lanes[b.lane].bodies[b.handle].wake_up(true);
                     }
+                    w.unsettle(id);
                 }
                 15 => {
                     let id = r.i32()?;
                     let kind = r.u8()?;
+                    w.unsettle(id);
                     if let Some(b) = w.bodies.get_mut(&id) {
                         b.proto.kind = kind;
                         let t = match kind {

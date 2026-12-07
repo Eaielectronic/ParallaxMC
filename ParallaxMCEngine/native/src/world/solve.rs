@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const CALM_TICKS: u16 = 30;
+
 impl World {
     pub(super) fn tiers_due(&mut self) -> bool {
         let n = self.order.len();
@@ -464,10 +466,64 @@ impl World {
         }
     }
 
+    fn calm_groups(&self, ready: &[i32]) -> Vec<i32> {
+        if ready.is_empty() {
+            return Vec::new();
+        }
+        let calm: HashSet<i32> = ready.iter().copied().collect();
+        let index: HashMap<(usize, RigidBodyHandle), i32> = self.order.iter().map(|id| {
+            let b = &self.bodies[id];
+            ((b.lane, b.handle), *id)
+        }).collect();
+        let mut seen: HashSet<i32> = HashSet::new();
+        let mut out = Vec::new();
+        let mut group = Vec::new();
+        let mut stack = Vec::new();
+        for &start in ready {
+            if !seen.insert(start) {
+                continue;
+            }
+            group.clear();
+            stack.push(start);
+            let mut whole = true;
+            while let Some(id) = stack.pop() {
+                group.push(id);
+                let b = &self.bodies[&id];
+                let w = &self.lanes[b.lane];
+                for pair in w.narrow_phase.contact_pairs_with(b.collider) {
+                    if !pair.has_any_active_contact() {
+                        continue;
+                    }
+                    let other = if pair.collider1 == b.collider { pair.collider2 } else { pair.collider1 };
+                    let Some(h) = w.colliders.get(other).and_then(|c| c.parent()) else {
+                        continue;
+                    };
+                    let orb = &w.bodies[h];
+                    if !orb.is_dynamic() || orb.is_sleeping() {
+                        continue;
+                    }
+                    match index.get(&(b.lane, h)) {
+                        Some(o) if calm.contains(o) => {
+                            if seen.insert(*o) {
+                                stack.push(*o);
+                            }
+                        }
+                        _ => whole = false,
+                    }
+                }
+            }
+            if whole {
+                out.extend_from_slice(&group);
+            }
+        }
+        out
+    }
+
     pub(super) fn calm_and_rescue(&mut self, carried: &HashSet<i32>, proxies: &HashSet<RigidBodyHandle>) {
         let motor: HashSet<i32> = self.joints.values().filter(|j| j.motor_vel.abs() > 1e-4 || j.drive_active()).flat_map(|j| [j.a, j.b]).collect();
         let mut rescue: Vec<i32> = Vec::new();
         let mut wake: Vec<i32> = Vec::new();
+        let mut ready: Vec<i32> = Vec::new();
         for i in 0..self.order.len() {
             let id = self.order[i];
             let b = &self.bodies[&id];
@@ -505,16 +561,20 @@ impl World {
                 }
             }
             let b = self.bodies.get_mut(&id).unwrap();
-            b.calm = calm;
-            if calm >= 30 {
-                b.calm = 0;
-                if crate::diag::on() {
-                    let rb = &self.lanes[b.lane].bodies[b.handle];
-                    let t = rb.translation();
-                    crate::diag::line(format!("SLEEP {} id={} calm=30 pos=({:.4},{:.4},{:.4}) lv=({:.5},{:.5},{:.5}) lane={}", self.tick, id, t.x, t.y, t.z, rb.linvel().x, rb.linvel().y, rb.linvel().z, b.lane));
-                }
-                self.lanes[b.lane].bodies[b.handle].sleep();
+            b.calm = calm.min(CALM_TICKS);
+            if b.calm >= CALM_TICKS {
+                ready.push(id);
             }
+        }
+        for id in self.calm_groups(&ready) {
+            let b = self.bodies.get_mut(&id).unwrap();
+            b.calm = 0;
+            if crate::diag::on() {
+                let rb = &self.lanes[b.lane].bodies[b.handle];
+                let t = rb.translation();
+                crate::diag::line(format!("SLEEP {} id={} calm={} pos=({:.4},{:.4},{:.4}) lv=({:.5},{:.5},{:.5}) lane={}", self.tick, id, CALM_TICKS, t.x, t.y, t.z, rb.linvel().x, rb.linvel().y, rb.linvel().z, b.lane));
+            }
+            self.lanes[b.lane].bodies[b.handle].sleep();
         }
         for id in wake {
             let b = &self.bodies[&id];

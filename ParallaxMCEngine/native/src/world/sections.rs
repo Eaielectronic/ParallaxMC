@@ -135,6 +135,7 @@ impl World {
                 self.lanes[lane].bodies[handle].wake_up(true);
             }
         }
+        self.unsettle_near(lo, hi, "terrain");
         if crate::diag::on() {
             crate::diag::line(format!("SEC+ {} key=({},{},{}) reveille={:?}", self.tick, key.x, key.y, key.z, woken));
         }

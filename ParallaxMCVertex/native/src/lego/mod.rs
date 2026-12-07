@@ -1,6 +1,7 @@
 pub mod far;
 pub mod frame;
 pub mod guard;
+pub mod heap;
 pub mod lattice;
 pub mod pack;
 pub mod player;

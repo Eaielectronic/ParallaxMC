@@ -128,7 +128,9 @@ A vehicle is a structure with propulsion parts (propellers, hidden engines, thru
 
 Minecraft clients can't collide with rotated blocks. So ParallaxMC gives each player their own set of invisible shulker boxes, which are axis-aligned cubes placed around them. The server rebuilds them every tick. No client mod needed.
 
-The vanilla client ignores a box that already overlaps the player. So the boxes have to be in place before the player gets to them.
+The vanilla client ignores a box that already overlaps the player. So the boxes have to be in place before the player gets to them. For the same reason, a box the player stands on is never raised into their feet: when a resting structure wobbles a few millimetres, the box keeps its previous height as long as the new one would end at most 2 cm inside the feet. Raising it made the client ignore it, and the player fell through the floor.
+
+When a block is added to or removed from a structure, its center of mass moves. The displayed blocks are then sent again in the same packet as the new position of the structure, so the structure doesn't visibly jump when you place blocks on it.
 
 ### The fine layer near the player
 

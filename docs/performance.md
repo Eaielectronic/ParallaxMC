@@ -74,6 +74,16 @@ Lots of small objects, for example `/parallax spawn block chest 1000`, cost very
 
 With 1000 resting chests next to a player, the physics step takes about 5 ms and the plugin's share of the main thread about 3.5 ms per tick.
 
+## Heaps of objects
+
+Objects piled against each other, for example 400 chests dropped into a tank, are handled in three ways:
+
+- A group of objects in contact falls asleep only as a whole, once every member has been calm for 30 ticks. Putting one object to sleep while its neighbors still moved made it sink a little into the ground, wake up, and wake the others, so a heap never rested.
+- Small objects (8 blocks or fewer, without joints) at rest in a heap are frozen in place. A frozen object costs almost nothing and no longer drags the whole heap awake when one neighbor moves. It wakes up again when something hits it at more than 1 block per second, when a player walks into it from the side, when a moving platform reaches it, when a neighbor is removed, when the terrain of its section changes, and when it gets a push, a velocity or an impulse. A player standing on a frozen object doesn't wake it.
+- When 12 or more small objects are near a player, their collision boxes are built as one shared mask instead of one set of boxes per object. Gaps of half a block or less between objects, and spaces of one block or less under an object, are filled, since a player can't pass there anyway. Only the surface is covered, with the largest cubes that fit. A gap the player is already in is never filled, so a player is never trapped. Structures and objects bigger than 8 blocks keep the usual boxes.
+
+With 400 chests in a tank and a player walking on top, the server stays at 20 TPS, with about 11 ms per tick, and the player no longer falls through the heap.
+
 ## Per-player graphics quality
 
 Each player picks one of three levels on the Graphics page of the menu. The choice is saved per player, and it only changes that player's view.

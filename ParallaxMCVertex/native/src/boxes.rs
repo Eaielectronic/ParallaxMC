@@ -48,13 +48,21 @@ impl Vertex {
             let far_reach = if crate::lego::far::ON.load(std::sync::atomic::Ordering::Relaxed) { REACH.max(crate::lego::far::reach().max(crate::lego::far::DOWN)) } else { REACH };
             cands.clear();
             let mut ramp = 0.0;
+            let reach_of = |b: &parallaxmc_engine::body::Body| b.radius as f64 + far_reach + path.length() + fall + rise;
+            let jointed: std::collections::HashSet<i32> = world.joints.values().flat_map(|j| [j.a, j.b]).collect();
+            let loose = |b: &parallaxmc_engine::body::Body| b.voxel_count <= crate::lego::heap::SMALL && !jointed.contains(&b.id);
+            let heap: Vec<i32> = world.order.iter().copied().filter(|id| {
+                let b = &world.bodies[id];
+                b.tier == 0 && loose(b) && self.shells.contains_key(&b.id) && foot.distance(world.collide_pose(b).0) <= reach_of(b)
+            }).collect();
+            let heaped = heap.len() >= crate::lego::heap::MIN_BODIES;
             for id in world.order.iter() {
                 let b = &world.bodies[id];
-                if b.tier != 0 {
+                if b.tier != 0 || heaped && loose(b) {
                     continue;
                 }
                 let (bp, bq) = world.collide_pose(b);
-                if foot.distance(bp) > b.radius as f64 + far_reach + path.length() + fall + rise {
+                if foot.distance(bp) > reach_of(b) {
                     continue;
                 }
                 let frame = crate::lego::Frame::new(bp, bq, b.proto.com);
@@ -78,11 +86,29 @@ impl Vertex {
                 let slots = &self.players[&pid].boxes;
                 crate::lego::player::offer(&cubes, &view, &me, *id, &|k| slots.holds(k), &mut cands);
             }
+            if heaped {
+                let members: Vec<crate::lego::heap::Member> = heap.iter().map(|id| {
+                    let b = &world.bodies[id];
+                    let (bp, bq) = world.collide_pose(b);
+                    crate::lego::heap::Member { frame: crate::lego::Frame::new(bp, bq, b.proto.com), shell: &self.shells[&b.id] }
+                }).collect();
+                let mut view = crate::lego::View::new(foot, height, path, fall);
+                view.up += rise;
+                cubes.clear();
+                let t_heap = std::time::Instant::now();
+                crate::lego::heap::build(&members, &self.shapes, &view, &mut cubes);
+                if parallaxmc_engine::diag::on() {
+                    parallaxmc_engine::diag::line(format!("HEAP {} p={} membres={} cubes={} us={}", tick, pid, members.len(), cubes.len(), t_heap.elapsed().as_micros()));
+                }
+                let slots = &self.players[&pid].boxes;
+                crate::lego::player::offer(&cubes, &view, &me, crate::lego::heap::KEY_BODY, &|k| slots.holds(k), &mut cands);
+            }
             let p = self.players.get_mut(&pid).unwrap();
             p.box_cache = if quiet { Some((foot, flags)) } else { None };
             p.ramp = ramp;
             p.boxes.resize(k);
             p.boxes.lag = self.cfg.box_lag;
+            p.boxes.foot = Some(foot);
             let total = cands.len();
             p.boxes.assign(&mut cands, &mut changes);
             if parallaxmc_engine::diag::on() && (total > k || !changes.is_empty()) {
