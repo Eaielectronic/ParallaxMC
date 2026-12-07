@@ -2,6 +2,7 @@ package com.parallaxmc.engine.ui;
 
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Structure;
+import com.parallaxmc.engine.diag.DiagLog;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -42,6 +43,7 @@ import org.joml.Vector3f;
 public final class Mining implements Listener {
     private static final int MAX_STEP = 5;
     private static final int HOLD_IDLE = 6;
+    private static final int MAX_HOLD_IDLE = 40;
     private static final int CLICK_IDLE = 20;
 
     private static final class Session {
@@ -93,15 +95,21 @@ public final class Mining implements Listener {
         }
         int now = Bukkit.getCurrentTick();
         Session m = sessions.get(p.getUniqueId());
+        String why = m == null ? "neuf" : "suite";
         if (m != null) {
-            boolean stale = m.structure != s.id || now - m.last > (m.locked ? HOLD_IDLE : CLICK_IDLE) || m.voxel >= s.n;
+            boolean stale = m.structure != s.id || now - m.last > idle(p, m) || m.voxel >= s.n;
+            if (stale) {
+                why = m.structure != s.id ? "autre-structure" : m.voxel >= s.n ? "bloc-disparu" : "pause-" + (now - m.last);
+            }
             if (!stale && m.voxel != voxel) {
                 if (locked) {
                     stale = true;
+                    why = "autre-bloc";
                 } else if (m.locked || ++m.mismatch < 3) {
                     voxel = m.voxel;
                 } else {
                     stale = true;
+                    why = "autre-bloc";
                 }
             } else if (!stale) {
                 m.mismatch = 0;
@@ -126,7 +134,7 @@ public final class Mining implements Listener {
         if (locked) {
             m.locked = true;
         }
-        int step = Math.max(0, Math.min(MAX_STEP, now - m.last));
+        int step = Math.max(0, Math.min(m.locked ? idle(p, m) : MAX_STEP, now - m.last));
         m.last = now;
         BlockState state = s.states[voxel];
         double[] c = new double[3];
@@ -146,6 +154,9 @@ public final class Mining implements Listener {
             }
         }
         m.progress += perTick * step;
+        if (DiagLog.on()) {
+            DiagLog.line("MINE coup tick=%d p=%s s=%d v=%d %s pas=%d prog=%.3f maintenu=%b faux=%s ping=%d", now, p.getName(), s.id, voxel, why, step, m.progress, m.locked, m.proxy == null ? "-" : m.proxy.getBlockX() + "," + m.proxy.getBlockY() + "," + m.proxy.getBlockZ(), p.getPing());
+        }
         if (m.progress >= 1f || perTick >= 1f) {
             finish(p, s, voxel, state, sp, level, pos, m);
             return;
@@ -195,6 +206,9 @@ public final class Mining implements Listener {
         m.shown = exact ? CraftBlockData.createData(state) : Material.BARRIER.createBlockData();
         m.sent = Bukkit.getCurrentTick();
         p.sendBlockChange(cell, m.shown);
+        if (DiagLog.on()) {
+            DiagLog.line("MINE faux-bloc tick=%d p=%s case=%d,%d,%d exact=%b", m.sent, p.getName(), cell.getBlockX(), cell.getBlockY(), cell.getBlockZ(), exact);
+        }
     }
 
     private Location hidden(Player p, Structure s, double[] hit) {
@@ -306,6 +320,9 @@ public final class Mining implements Listener {
     }
 
     private void finish(Player p, Structure s, int voxel, BlockState state, ServerPlayer sp, ServerLevel level, BlockPos pos, Session m) {
+        if (DiagLog.on()) {
+            DiagLog.line("MINE casse tick=%d p=%s s=%d v=%d", Bukkit.getCurrentTick(), p.getName(), s.id, voxel);
+        }
         clear(p, m);
         sessions.remove(p.getUniqueId());
         boolean harvest = sp.hasCorrectToolForDrops(state);
@@ -335,6 +352,9 @@ public final class Mining implements Listener {
     @EventHandler
     public void onAbort(BlockDamageAbortEvent e) {
         Session m = sessions.get(e.getPlayer().getUniqueId());
+        if (m != null && DiagLog.on()) {
+            DiagLog.line("MINE abandon-client tick=%d p=%s bloc=%d,%d,%d faux=%b", Bukkit.getCurrentTick(), e.getPlayer().getName(), e.getBlock().getX(), e.getBlock().getY(), e.getBlock().getZ(), m.proxy != null);
+        }
         if (m != null && m.locked && m.proxy == null) {
             forget(e.getPlayer());
         }
@@ -352,20 +372,21 @@ public final class Mining implements Listener {
         int now = Bukkit.getCurrentTick();
         sessions.entrySet().removeIf(en -> {
             Session m = en.getValue();
-            if (now - m.last <= (m.locked ? HOLD_IDLE : CLICK_IDLE)) {
-                if (m.proxy != null && now - m.sent >= 2) {
-                    Player p = Bukkit.getPlayer(en.getKey());
-                    if (p != null && m.proxy.getWorld() == p.getWorld()) {
-                        m.sent = now;
-                        p.sendBlockChange(m.proxy, m.shown);
-                    }
+            Player p = Bukkit.getPlayer(en.getKey());
+            if (p == null) {
+                return true;
+            }
+            if (now - m.last <= idle(p, m)) {
+                if (m.proxy != null && now - m.sent >= 2 && m.proxy.getWorld() == p.getWorld()) {
+                    m.sent = now;
+                    p.sendBlockChange(m.proxy, m.shown);
                 }
                 return false;
             }
-            Player p = Bukkit.getPlayer(en.getKey());
-            if (p != null) {
-                clear(p, en.getValue());
+            if (DiagLog.on()) {
+                DiagLog.line("MINE expire tick=%d p=%s pause=%d prog=%.3f", now, p.getName(), now - m.last, m.progress);
             }
+            clear(p, m);
             return true;
         });
     }
@@ -405,6 +426,13 @@ public final class Mining implements Listener {
             return dy > 0 ? 3 : 2;
         }
         return dz > 0 ? 5 : 4;
+    }
+
+    private static int idle(Player p, Session m) {
+        if (!m.locked) {
+            return CLICK_IDLE;
+        }
+        return Math.max(HOLD_IDLE, Math.min(MAX_HOLD_IDLE, HOLD_IDLE + p.getPing() / 50));
     }
 
     private static boolean exact(Structure s, int voxel, double[] c) {
