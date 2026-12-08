@@ -45,6 +45,8 @@ public final class Mining implements Listener {
     private static final int HOLD_IDLE = 6;
     private static final int MAX_HOLD_IDLE = 40;
     private static final int CLICK_IDLE = 20;
+    private static final double UPRIGHT = 5.0E-7;
+    private static final double SNAP = 0.005;
 
     private static final class Session {
         int structure;
@@ -61,6 +63,11 @@ public final class Mining implements Listener {
         int face = -1;
         BlockData shown;
         int sent;
+        int placed;
+        int hits;
+        boolean grid;
+        boolean noGrid;
+        double[] aim;
         final int source;
 
         Session(int source) {
@@ -136,6 +143,10 @@ public final class Mining implements Listener {
         }
         int step = Math.max(0, Math.min(m.locked ? idle(p, m) : MAX_STEP, now - m.last));
         m.last = now;
+        m.hits++;
+        if (aim != null) {
+            m.aim = aim;
+        }
         BlockState state = s.states[voxel];
         double[] c = new double[3];
         s.center(voxel, c);
@@ -170,7 +181,7 @@ public final class Mining implements Listener {
         int stage = Math.min(9, (int) (m.progress * 10f));
         if (stage != m.stage) {
             m.stage = stage;
-            Location grid = s.solid || exact(s, voxel, c) ? new Location(w, Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2])) : null;
+            Location grid = s.solid || exact(s, voxel, c) && !m.noGrid ? new Location(w, Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2])) : null;
             if (grid == null && !s.solid && m.face >= 0) {
                 m.shape = s;
                 plugin.engine.render.crack(s, voxel, m.face, stage);
@@ -191,7 +202,7 @@ public final class Mining implements Listener {
 
     private void proxy(Player p, Structure s, int voxel, BlockState state, double[] c, double[] at, Session m) {
         World w = s.world.world;
-        boolean exact = exact(s, voxel, c);
+        boolean exact = exact(s, voxel, c) && !m.noGrid;
         Location cell = exact ? new Location(w, Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2])) : hidden(p, s, at != null ? at : c);
         if (cell == null || cell.equals(m.proxy)) {
             return;
@@ -205,6 +216,9 @@ public final class Mining implements Listener {
         m.locked = true;
         m.shown = exact ? CraftBlockData.createData(state) : Material.BARRIER.createBlockData();
         m.sent = Bukkit.getCurrentTick();
+        m.placed = m.sent;
+        m.hits = 0;
+        m.grid = exact;
         p.sendBlockChange(cell, m.shown);
         if (DiagLog.on()) {
             DiagLog.line("MINE faux-bloc tick=%d p=%s case=%d,%d,%d exact=%b", m.sent, p.getName(), cell.getBlockX(), cell.getBlockY(), cell.getBlockZ(), exact);
@@ -376,6 +390,10 @@ public final class Mining implements Listener {
             if (p == null) {
                 return true;
             }
+            if (m.grid && m.proxy != null && m.hits <= 2 && now - m.placed >= Math.min(idle(p, m), 4 + p.getPing() / 25)) {
+                leaveGrid(p, m, now);
+                return false;
+            }
             if (now - m.last <= idle(p, m)) {
                 if (m.proxy != null && now - m.sent >= 2 && m.proxy.getWorld() == p.getWorld()) {
                     m.sent = now;
@@ -389,6 +407,25 @@ public final class Mining implements Listener {
             clear(p, m);
             return true;
         });
+    }
+
+    private void leaveGrid(Player p, Session m, int now) {
+        Structure s = plugin.engine.worlds.containsKey(p.getWorld()) ? plugin.engine.worlds.get(p.getWorld()).bodies.get(m.structure) : null;
+        if (DiagLog.on()) {
+            DiagLog.line("MINE hors-grille tick=%d p=%s coups=%d", now, p.getName(), m.hits);
+        }
+        clear(p, m);
+        m.noGrid = true;
+        m.grid = false;
+        m.last = now;
+        if (s == null || m.voxel >= s.n) {
+            return;
+        }
+        double[] c = new double[3];
+        s.center(m.voxel, c);
+        proxy(p, s, m.voxel, s.states[m.voxel], c, m.aim, m);
+        m.face = face(s, m.voxel, m.aim, p);
+        m.hits = 3;
     }
 
     private void clear(Player p, Session m) {
@@ -436,15 +473,8 @@ public final class Mining implements Listener {
     }
 
     private static boolean exact(Structure s, int voxel, double[] c) {
-        return aligned(s, voxel, c) && Math.abs(Math.abs(s.quat().w) - 1f) < 0.001f;
-    }
-
-    private static boolean aligned(Structure s, int voxel, double[] c) {
-        Quaternionf q = s.quat();
-        float ax = Math.abs(q.x), ay = Math.abs(q.y), az = Math.abs(q.z), aw = Math.abs(q.w);
-        float big = Math.max(Math.max(ax, ay), Math.max(az, aw));
-        boolean square = big > 0.999f || Math.abs(big - 0.70710677f) < 0.002f && (ax + ay + az + aw) < 1.43f;
-        return square && Math.abs(c[0] - Math.floor(c[0]) - 0.5) < 0.06 && Math.abs(c[1] - Math.floor(c[1]) - 0.5) < 0.06 && Math.abs(c[2] - Math.floor(c[2]) - 0.5) < 0.06;
+        double w = Math.abs(s.qw);
+        return 1.0 - w < UPRIGHT && Math.abs(c[0] - Math.floor(c[0]) - 0.5) < SNAP && Math.abs(c[1] - Math.floor(c[1]) - 0.5) < SNAP && Math.abs(c[2] - Math.floor(c[2]) - 0.5) < SNAP;
     }
 
     private static String bar(float progress) {

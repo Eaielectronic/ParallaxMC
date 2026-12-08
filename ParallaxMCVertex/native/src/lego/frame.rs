@@ -1,5 +1,7 @@
 use rapier3d::glamx::{DMat3, DQuat, DVec3, Quat, Vec3};
 
+const GRID_EPS: f64 = 1e-3;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
     pub origin: DVec3,
@@ -14,6 +16,11 @@ impl Frame {
         let to_world = DMat3::from_quat(r);
         let origin = pos - to_world * com.as_dvec3();
         Frame { origin, rot: r, to_world, to_local: to_world.transpose() }
+    }
+
+    pub fn on_grid(&self) -> bool {
+        let m = self.to_world;
+        [m.x_axis, m.y_axis, m.z_axis].iter().all(|c| [c.x, c.y, c.z].iter().all(|v| v.abs() < GRID_EPS || (v.abs() - 1.0).abs() < GRID_EPS))
     }
 
     #[inline(always)]

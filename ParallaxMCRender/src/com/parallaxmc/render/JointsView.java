@@ -66,7 +66,7 @@ public final class JointsView {
                 continue;
             }
             Rope r = ropes.computeIfAbsent(j.id, k -> new Rope(Kinds.nextId(sw.world)));
-            boolean see = v.spawned.contains(j.a) && !j.a.solid && j.a.hasInfo;
+            boolean see = v.spawned.contains(j.a) && j.a.hasInfo;
             if (!see) {
                 if (r.shown.remove(v)) {
                     v.out.add(Net.remove(new int[] {r.id}));

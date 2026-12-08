@@ -247,6 +247,9 @@ public class EnginePlugin extends Host implements Listener {
         Session v = engine.sessions.get(e.getPlayer());
         if (v != null) {
             v.moves++;
+            if (e.getPlayer().isOnGround()) {
+                v.grounded = Bukkit.getCurrentTick();
+            }
         }
         if (DiagLog.on()) {
             Location a = e.getFrom();

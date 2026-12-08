@@ -28,6 +28,8 @@ import org.joml.Vector3f;
 
 public final class Feel {
     private static final double REACH = 1.5;
+    private static final float UPRIGHT = (float) Math.cos(Math.toRadians(2));
+    private static final double TURN = 2.0;
 
     private static Set<UUID> inside = new HashSet<>();
     private Set<UUID> next = new HashSet<>();
@@ -47,16 +49,16 @@ public final class Feel {
         return st.is(BlockTags.CLIMBABLE) || st.getBlock() instanceof WebBlock || st.getBlock() instanceof PowderSnowBlock;
     }
 
-    static Rotation turn(Structure s) {
+    public static Rotation turn(Structure s) {
         Quaternionf q = s.quat();
         Vector3f up = q.transform(new Vector3f(0, 1, 0));
-        if (up.y < 0.985f) {
+        if (up.y < UPRIGHT) {
             return null;
         }
         Vector3f f = q.transform(new Vector3f(0, 0, 1));
         double a = Math.toDegrees(Math.atan2(-f.x, f.z));
         long k = Math.round(a / 90.0);
-        if (Math.abs(a - k * 90.0) > 12) {
+        if (Math.abs(a - k * 90.0) > TURN) {
             return null;
         }
         return switch ((int) Math.floorMod(k, 4)) {

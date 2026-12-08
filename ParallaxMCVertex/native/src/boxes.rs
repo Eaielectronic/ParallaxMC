@@ -84,7 +84,7 @@ impl Vertex {
                     ramp = st.packed.ramp;
                 }
                 let slots = &self.players[&pid].boxes;
-                crate::lego::player::offer(&cubes, &view, &me, *id, &|k| slots.holds(k), &mut cands);
+                crate::lego::player::offer(&cubes, &view, &me, *id, !frame.on_grid(), &|k| slots.holds(k), &mut cands);
             }
             if heaped {
                 let members: Vec<crate::lego::heap::Member> = heap.iter().map(|id| {
@@ -101,7 +101,7 @@ impl Vertex {
                     parallaxmc_engine::diag::line(format!("HEAP {} p={} membres={} cubes={} us={}", tick, pid, members.len(), cubes.len(), t_heap.elapsed().as_micros()));
                 }
                 let slots = &self.players[&pid].boxes;
-                crate::lego::player::offer(&cubes, &view, &me, crate::lego::heap::KEY_BODY, &|k| slots.holds(k), &mut cands);
+                crate::lego::player::offer(&cubes, &view, &me, crate::lego::heap::KEY_BODY, false, &|k| slots.holds(k), &mut cands);
             }
             let p = self.players.get_mut(&pid).unwrap();
             p.box_cache = if quiet { Some((foot, flags)) } else { None };

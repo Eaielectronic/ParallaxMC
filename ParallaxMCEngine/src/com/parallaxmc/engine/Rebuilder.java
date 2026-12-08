@@ -190,7 +190,7 @@ public final class Rebuilder {
             replaced(s, new ArrayList<>(List.of(ns)), ns, gone, addAt, addState, o);
             return;
         }
-        boolean same = split.size() == 1 && linked.isEmpty();
+        boolean same = split.size() == 1;
         sw.bodies.remove(s.id);
         if (!same) {
             sw.cmd().body(Cmd.BODY_REMOVE, s.id);

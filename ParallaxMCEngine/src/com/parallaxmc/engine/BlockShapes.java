@@ -31,7 +31,7 @@ public final class BlockShapes {
             return false;
         }
         String n = st.getBukkitMaterial().name();
-        return (n.endsWith("_CONCRETE") || n.endsWith("_CONCRETE_POWDER") || n.endsWith("_WOOL") || (n.endsWith("TERRACOTTA") && !n.contains("GLAZED"))
+        return (n.endsWith("_CONCRETE") || n.endsWith("_CONCRETE_POWDER") || (n.endsWith("TERRACOTTA") && !n.contains("GLAZED"))
             || n.equals("SNOW_BLOCK") || n.equals("QUARTZ_BLOCK") || n.equals("SMOOTH_QUARTZ") || n.equals("SMOOTH_SANDSTONE") || n.equals("SMOOTH_RED_SANDSTONE")
             || n.equals("CLAY") || n.equals("PACKED_MUD"));
     }

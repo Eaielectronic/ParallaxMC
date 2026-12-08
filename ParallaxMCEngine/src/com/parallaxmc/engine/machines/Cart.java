@@ -31,7 +31,7 @@ final class Cart {
 
     final AbstractMinecart real;
     final AbstractMinecart twin;
-    final Structure s;
+    Structure s;
     ArmorStand weight;
     private Vec3 lastPoint;
 

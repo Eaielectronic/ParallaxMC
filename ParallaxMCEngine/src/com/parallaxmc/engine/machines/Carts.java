@@ -1,6 +1,7 @@
 package com.parallaxmc.engine.machines;
 
 import com.parallaxmc.engine.Structure;
+import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.nms.CartItems;
 import com.parallaxmc.engine.physics.SimWorld;
 import java.util.ArrayList;
@@ -61,10 +62,18 @@ public final class Carts implements Listener {
 
     private void advance() {
         for (Cart c : new ArrayList<>(byReal.values())) {
+            Structure now = c.s.current();
+            if (now != c.s && owned(now)) {
+                c.s = now;
+            }
             if (c.real.isRemoved()) {
                 drop(c);
-            } else if (c.twin.isRemoved() || !alive(c.s) || !c.upright() || !c.inside(yard) || c.leaving()) {
-                free(c);
+            } else if (!c.s.hasInfo && owned(c.s) && !c.twin.isRemoved()) {
+                c.real.setDeltaMovement(Vec3.ZERO);
+            } else if (c.twin.isRemoved() || !alive(c.s)) {
+                free(c, 0, c.twin.isRemoved() ? "jumeau-retire" : "structure-perdue");
+            } else if (!c.upright() || !c.inside(yard) || c.leaving()) {
+                free(c, COOL, !c.upright() ? "renverse" : c.leaving() ? "quitte-les-rails" : "hors-structure");
             } else {
                 c.place(yard);
                 c.mirror();
@@ -94,7 +103,11 @@ public final class Carts implements Listener {
     }
 
     private boolean alive(Structure s) {
-        return yard.owners.get(s.plot) == s && s.world.bodies.containsKey(s.id) && s.hasInfo;
+        return owned(s) && s.hasInfo;
+    }
+
+    private boolean owned(Structure s) {
+        return yard.owners.get(s.plot) == s && s.world.bodies.containsKey(s.id);
     }
 
     private void adoptAll() {
@@ -251,12 +264,15 @@ public final class Carts implements Listener {
         }
     }
 
-    private void free(Cart c) {
+    private void free(Cart c, int wait, String why) {
+        if (DiagLog.on()) {
+            DiagLog.line("WAGON libre tick=%d s=%d raison=%s pos=%.2f,%.2f,%.2f", tick, c.s.id, why, c.real.getX(), c.real.getY(), c.real.getZ());
+        }
         Vec3 v = c.worldVelocity();
         release(c.real);
         c.real.setDeltaMovement(v);
         c.real.needsSync = true;
-        cool.put(c.real.getUUID(), tick + COOL);
+        cool.put(c.real.getUUID(), tick + wait);
         drop(c);
     }
 

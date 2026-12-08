@@ -3,7 +3,9 @@ package com.parallaxmc.vertex.deck;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.diag.DiagLog;
+import com.parallaxmc.engine.machines.Feel;
 import com.parallaxmc.engine.physics.SimWorld;
+import com.parallaxmc.engine.player.Session;
 import com.parallaxmc.vertex.Rider;
 import com.parallaxmc.vertex.Seats;
 import com.parallaxmc.vertex.VertexModule;
@@ -48,6 +50,7 @@ public final class Deck {
 
     private static final float GRAVITY = 0.08f;
     private static final float UPRIGHT = (float) Math.cos(Math.toRadians(45));
+    private static final int GROUND_LAG = 3;
     private final Engine e;
     private final ShipSpace space;
     private final Walker.Controls controls = new Walker.Controls();
@@ -189,7 +192,7 @@ public final class Deck {
                     if (m == Mode.OFF || t.s.solid) {
                         leave(p, t);
                     } else if (m == Mode.AUTO || m == Mode.AUTOMID || m == Mode.MOVE) {
-                        t.calm = calm(t.s, m) && t.w.onGround ? t.calm + 1 : 0;
+                        t.calm = calm(t.s, m) && t.w.onGround && !t.w.climbing ? t.calm + 1 : 0;
                         if (t.calm >= calmTicks) {
                             leave(p, t);
                         }
@@ -197,7 +200,20 @@ public final class Deck {
                 }
                 continue;
             }
-            if (m == Mode.OFF || !able(p) || !p.isOnGround()) {
+            if (m == Mode.OFF || !able(p)) {
+                continue;
+            }
+            Structure lad = ladder(sw, p);
+            if (lad != null) {
+                if (seats().embark(p, lad, false, true)) {
+                    boarded++;
+                    continue;
+                }
+                if (DiagLog.on()) {
+                    DiagLog.line("DECK refus-echelle tick=%d p=%s id=%d", sw.tick, p.getName(), lad.id);
+                }
+            }
+            if (!grounded(p)) {
                 continue;
             }
             Rider v = vis.peek(p);
@@ -205,10 +221,22 @@ public final class Deck {
             if (s == null || !eligible(s, m)) {
                 s = over(sw, p, m);
             }
-            if (s != null && eligible(s, m) && seats().embark(p, s, false)) {
-                boarded++;
+            if (s != null && eligible(s, m)) {
+                if (seats().embark(p, s, false)) {
+                    boarded++;
+                } else if (DiagLog.on()) {
+                    DiagLog.line("DECK refus tick=%d p=%s id=%d", sw.tick, p.getName(), s.id);
+                }
             }
         }
+    }
+
+    private boolean grounded(Player p) {
+        if (p.isOnGround()) {
+            return true;
+        }
+        Session v = e.sessions.get(p);
+        return v != null && Bukkit.getCurrentTick() - v.grounded <= GROUND_LAG;
     }
 
     private boolean eligible(Structure s, Mode m) {
@@ -219,6 +247,22 @@ public final class Deck {
             return m == Mode.ALWAYS;
         }
         return m == Mode.ALWAYS || rough(s, m);
+    }
+
+    private Structure ladder(SimWorld sw, Player p) {
+        Location l = p.getLocation();
+        for (Structure s : sw.bodies.values()) {
+            double dx = l.getX() - s.px, dy = l.getY() - s.py, dz = l.getZ() - s.pz, r = s.radius + 2;
+            if (dx * dx + dy * dy + dz * dz > r * r || !s.hasInfo || s.solid || s.n == 0 || upY(s) < UPRIGHT || Feel.turn(s) != null) {
+                continue;
+            }
+            Vector3f lf = new Quaternionf(s.quat()).conjugate().transform(new Vector3f((float) dx, (float) dy, (float) dz)).add(s.comX, s.comY, s.comZ);
+            ShipSpace sp = space.bind(s);
+            if (sp.climbable(lf.x, lf.y + 0.01, lf.z)) {
+                return s;
+            }
+        }
+        return null;
     }
 
     private Structure over(SimWorld sw, Player p, Mode m) {
@@ -329,7 +373,7 @@ public final class Deck {
         t.ly = (float) w.y;
         t.lz = (float) w.z;
         if (DiagLog.on()) {
-            DiagLog.line("WALK tick=%d p=%s id=%d local=(%.3f,%.3f,%.3f) v=(%.3f,%.3f,%.3f) g=%b wall=%b", s.world.tick, p.getName(), s.id, w.x, w.y, w.z, w.vx, w.vy, w.vz, w.onGround, w.hitWall);
+            DiagLog.line("WALK tick=%d p=%s id=%d local=(%.3f,%.3f,%.3f) v=(%.3f,%.3f,%.3f) g=%b wall=%b echelle=%b", s.world.tick, p.getName(), s.id, w.x, w.y, w.z, w.vx, w.vy, w.vz, w.onGround, w.hitWall, w.climbing);
         }
         if (turnView) {
             double h = heading(q);
@@ -345,7 +389,7 @@ public final class Deck {
         ShipSpace hull = space.bind(s);
         hull.world = false;
         double[] box = w.box(w.x, w.y, w.z);
-        boolean noHull = !w.onGround && w.vy < 0 && hull.collide(1, box, -2.5) <= -2.5 + 1e-6;
+        boolean noHull = !w.onGround && !w.climbing && w.vy < 0 && hull.collide(1, box, -2.5) <= -2.5 + 1e-6;
         boolean offHull = w.onGround && hull.collide(1, box, -0.05) <= -0.05 + 1e-9;
         hull.world = true;
         boolean onWorld = offHull && hull.collide(1, box, -0.05) > -0.05 + 1e-9;

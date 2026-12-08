@@ -8,7 +8,7 @@ A structure is drawn with display entities. Two rules keep how many you need dow
 
 First, interior blocks aren't displayed. A block only gets drawn if at least one of its six neighbours isn't a block of the same structure. Blocks that are closed in on every side never go to the clients.
 
-Second, identical plain blocks get merged. Blocks with the same state that aren't rotated get merged into boxes of up to 8 by 8 by 8 blocks, so one display entity can stand for lots of blocks. This only applies to plain block types: concrete and concrete powder, wool, terracotta (not glazed), snow block, quartz block, smooth quartz, smooth sandstone, smooth red sandstone, clay and packed mud. Other blocks keep one display each, and so do rotated blocks.
+Second, identical plain blocks get merged. Blocks with the same state that aren't rotated get merged into boxes of up to 8 by 8 by 8 blocks, so one display entity can stand for lots of blocks. This only applies to plain block types: concrete and concrete powder, terracotta (not glazed), snow block, quartz block, smooth quartz, smooth sandstone, smooth red sandstone, clay and packed mud. Other blocks keep one display each, and so do rotated blocks.
 
 ## Resting structures become real blocks
 

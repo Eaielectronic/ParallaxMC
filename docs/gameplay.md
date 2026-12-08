@@ -170,7 +170,7 @@ When a player gets teleported near a structure, the server sets their gravity to
 
 ### Corrections
 
-If a player still ends up inside a structure, the server pushes them out, preferring the way they came from. It only puts them back on top as a last resort.
+If a player still ends up inside a structure, the server pushes them out, preferring the way they came from. It only puts them back on top as a last resort. If a player falls through the top of a block of a structure, even while that structure carries them, the server puts them back on that block at once.
 
 ### Known limits
 
@@ -200,6 +200,8 @@ A `fixed` structure, such as a house set on a slope, only gets deck mode with `a
 Set your own mode with `/parallax deck <mode>`. An operator sets the server default with `/parallax deck global <mode>`.
 
 On the deck, walking uses the real shapes of the structure's blocks, in the structure's own frame. Closed doors are thin, and open doors can be walked through. Slabs, stairs, fences and the low ceilings of tilted houses behave like vanilla. The walker also collides with the blocks of the world around it (a dock, a cliff, a wall), so you don't walk through terrain.
+
+Ladders: on a structure that is upright and squared with the world grid (within 2 degrees), the server shows you a real ladder at the grid cell, and your client climbs it exactly like in vanilla. On a structure tilted or turned by more than 2 degrees, stepping into a ladder, a vine or any other climbable block puts you in deck mode, even when the structure doesn't move. The deck walker climbs like vanilla: up at 0.2 blocks per tick while you push against the ladder or hold jump, down at no more than 0.15 blocks per tick, and Shift holds you in place. You stay on the deck while you're on the ladder, and you leave it as usual once you're off it.
 
 Boarding and leaving:
 
@@ -337,9 +339,11 @@ A slope's steepness is measured over the whole surface around the player, not ov
 
 In survival, breaking a block on a structure works like breaking one in the world. Hold the attack button on the block. The break takes the same time as in vanilla: it depends on the block's hardness, your tool and its enchantments, Haste and Mining Fatigue, and whether you're under water or in the air. Cracks appear on the block, and the hit sound plays. The block drops its normal loot only with the right tool. A stone block mined by hand drops nothing. The tool loses durability. Let go of the button, or look at another block, and the progress and the cracks go away.
 
-On a structure that sits on the block grid without being turned, which is the case for structures at rest, the real Minecraft cracks show on the block. On a structure that's moving, turned or tilted, a pixel crack in the Minecraft style, made of translucent dark pixels, grows in ten stages on the face you mine and follows the block as it moves. The progress also shows in the action bar, with the hit particles. Holding the button keeps mining, like on a world block: while you mine, the plugin places an invisible block for you only, just in front of the face you aim at, so your client keeps mining. Among the cells in front of the face, it takes the one that overlaps the structure most, so its outline stays mostly hidden. It goes away as soon as you let go.
+On a structure that sits exactly on the block grid without being turned, the plugin shows you a copy of the block in its cell, for you only, and the real Minecraft cracks show on it. If your client still aims at the structure's collision boxes instead of that copy, which happens when a structure at rest sits a hair off the grid, the plugin switches within a few ticks to the invisible block described below, and you keep mining without letting go. On a structure that's moving, turned or tilted, a pixel crack in the Minecraft style, made of translucent dark pixels, grows in ten stages on the face you mine and follows the block as it moves. The progress also shows in the action bar, with the hit particles. Holding the button keeps mining, like on a world block: while you mine, the plugin places an invisible block for you only, just in front of the face you aim at, so your client keeps mining. Among the cells in front of the face, it takes the one that overlaps the structure most, so its outline stays mostly hidden. It goes away as soon as you let go.
 
-In creative, a block on a structure breaks straight away. In adventure mode it can't be broken. Breaking and placing need the `parallaxmc.build` permission.
+In creative, a block on a structure breaks straight away.
+
+Minecarts on the rails of a structure stay on it when you place or break blocks on that structure. Each change rebuilds the structure, and the minecarts follow the rebuilt structure instead of being dropped. In adventure mode it can't be broken. Breaking and placing need the `parallaxmc.build` permission.
 
 ## Interaction summary
 

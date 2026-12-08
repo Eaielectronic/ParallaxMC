@@ -22,6 +22,7 @@ public final class Session implements Observer {
     public final Map<Integer, int[]> extraRiders = new HashMap<>();
     public final Frame out = new Frame();
     public int moves;
+    public int grounded = Integer.MIN_VALUE;
     public Part render;
     public Part vertex;
 

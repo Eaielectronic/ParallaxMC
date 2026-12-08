@@ -8,6 +8,9 @@ public final class Walker {
     private static final double GROUND_FRICTION = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double EDGE_STEP = 0.05;
+    private static final double CLIMB_SIDE = 0.15;
+    private static final double CLIMB_DOWN = -0.15;
+    private static final double CLIMB_UP = 0.2;
 
     public double x;
     public double y;
@@ -18,6 +21,7 @@ public final class Walker {
     public boolean onGround = true;
     public boolean sneaking;
     public boolean hitWall;
+    public boolean climbing;
     public double fall;
     private int jumpDelay;
 
@@ -73,6 +77,16 @@ public final class Walker {
             }
             jumpDelay = 10;
         }
+        climbing = sp.climbable(x, y, z);
+        if (climbing) {
+            vx = Math.max(-CLIMB_SIDE, Math.min(CLIMB_SIDE, vx));
+            vz = Math.max(-CLIMB_SIDE, Math.min(CLIMB_SIDE, vz));
+            vy = Math.max(CLIMB_DOWN, vy);
+            if (sneaking && vy < 0) {
+                vy = 0;
+            }
+            fall = 0;
+        }
         double mx = vx;
         double mz = vz;
         if (sneaking && onGround && vy <= 0) {
@@ -107,11 +121,14 @@ public final class Walker {
         if (stopY) {
             vy = 0;
         }
+        if (climbing && (hitWall || in.jump)) {
+            vy = CLIMB_UP;
+        }
         double landed = 0;
         if (onGround) {
             landed = fall;
             fall = 0;
-        } else if (r[1] < 0) {
+        } else if (r[1] < 0 && !climbing) {
             fall -= r[1];
         } else if (r[1] > 0) {
             fall = 0;

@@ -178,6 +178,24 @@ public final class Seats {
         return s.seatCount();
     }
 
+    private static boolean unstick(ShipSpace sp, Walker w) {
+        if (sp.free(w.box(w.x, w.y, w.z))) {
+            return true;
+        }
+        for (int k = 1; k <= UNSTICK_STEPS; k++) {
+            double r = k * UNSTICK_STEP;
+            for (int a = 0; a < 8; a++) {
+                double x = w.x + Math.cos(a * Math.PI / 4) * r, z = w.z + Math.sin(a * Math.PI / 4) * r;
+                if (sp.climbable(x, w.y, z) && sp.free(w.box(x, w.y, z))) {
+                    w.x = x;
+                    w.z = z;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private float[] toLocal(Structure s, double x, double y, double z) {
         float dx = (float) (x - s.px);
         float dy = (float) (y - s.py);
@@ -369,6 +387,8 @@ public final class Seats {
     }
 
     private static final int LERP_STEPS = 3;
+    private static final int UNSTICK_STEPS = 6;
+    private static final double UNSTICK_STEP = 0.05;
     public static final float FAST_LIN = 3.5f;
     public static final float FAST_ANG = 0.6f;
 
@@ -383,6 +403,10 @@ public final class Seats {
     }
 
     public boolean embark(Player p, Structure s, boolean manual) {
+        return embark(p, s, manual, false);
+    }
+
+    public boolean embark(Player p, Structure s, boolean manual, boolean hang) {
         if (!s.hasInfo || byPlayer.containsKey(p.getUniqueId()) || s.solid || manual && s.kind == Structure.FIXED) {
             return false;
         }
@@ -398,16 +422,21 @@ public final class Seats {
                 break;
             }
         }
-        if (lift < 0) {
-            return false;
+        if (hang && unstick(sp, w)) {
+            w.onGround = false;
+            w.climbing = true;
+        } else {
+            if (lift < 0) {
+                return false;
+            }
+            double[] high = w.box(w.x, w.y + lift, w.z);
+            double drop = sp.collide(1, high, -2.0 - lift);
+            if (drop <= -2.0 - lift + 1e-6) {
+                return false;
+            }
+            w.y = w.y + lift + drop;
+            w.onGround = true;
         }
-        double[] high = w.box(w.x, w.y + lift, w.z);
-        double drop = sp.collide(1, high, -2.0 - lift);
-        if (drop <= -2.0 - lift + 1e-6) {
-            return false;
-        }
-        w.y = w.y + lift + drop;
-        w.onGround = true;
         if (Double.isNaN(rideDelta)) {
             measure(p);
         }

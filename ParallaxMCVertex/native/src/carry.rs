@@ -495,14 +495,15 @@ impl Vertex {
                     }
                 }
             let prev = p.guard.last;
-            if rescue.is_none() && !seated && self.cfg.guard && carrier == -1
+            if rescue.is_none() && !seated && self.cfg.guard && p.guard.hold == 0
                 && let Some(q) = prev.filter(|q| q.y - pos.y > crate::lego::guard::CROSS_FALL) {
                     for id in world.order.iter() {
                         let b = &world.bodies[id];
                         if b.tier != 0 || pos.distance(world.body_world_pose(b).0) > b.radius as f64 + q.y - pos.y + 2.0 {
                             continue;
                         }
-                        if let Some(t) = crate::lego::guard::crossed(q, pos, &|w| inside(*id, w))
+                        let from = if *id == carrier { q + d } else { q };
+                        if let Some(t) = crate::lego::guard::crossed(from, pos, &|w| inside(*id, w))
                             && rescue.is_none_or(|(ry, _)| t + crate::lego::guard::ABOVE > ry) {
                                 rescue = Some((t + crate::lego::guard::ABOVE, DVec3::ZERO));
                             }

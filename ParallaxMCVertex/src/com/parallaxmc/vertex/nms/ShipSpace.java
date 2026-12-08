@@ -10,6 +10,7 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -124,6 +125,11 @@ public final class ShipSpace implements Space {
     }
 
     @Override
+    public boolean climbable(double x, double y, double z) {
+        int i = cells.get(Structure.key((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)));
+        return i >= 0 && i < s.n && s.states[i].is(BlockTags.CLIMBABLE);
+    }
+
     public boolean free(double[] b) {
         double e = 1e-7;
         for (VoxelShape sh : gather(b[0], b[1], b[2], b[3], b[4], b[5])) {

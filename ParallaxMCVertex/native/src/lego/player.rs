@@ -50,7 +50,25 @@ impl Body {
     }
 }
 
-pub fn offer(cubes: &[Cube], view: &View, me: &Body, body: i32, held: &impl Fn(&Key) -> bool, out: &mut Vec<Cand>) {
+const SQUEEZE_CORE: f64 = 0.06;
+const SQUEEZE_UP: f64 = 1.0;
+
+fn open_above(cubes: &[Cube], me: &Body) -> bool {
+    let f = me.foot;
+    let head = f.y + me.height;
+    !cubes.iter().any(|c| {
+        let (lo, hi) = (c.min, c.max());
+        lo.x < f.x + SQUEEZE_CORE && hi.x > f.x - SQUEEZE_CORE && lo.z < f.z + SQUEEZE_CORE && hi.z > f.z - SQUEEZE_CORE && hi.y > f.y + STEP && lo.y < head + SQUEEZE_UP
+    })
+}
+
+fn shoulder(me: &Body, lo: DVec3, hi: DVec3) -> bool {
+    let f = me.foot;
+    lo.y > f.y + STEP && lo.y >= f.y + me.height - STEP && lo.x < f.x + SIDE && hi.x > f.x - SIDE && lo.z < f.z + SIDE && hi.z > f.z - SIDE
+}
+
+pub fn offer(cubes: &[Cube], view: &View, me: &Body, body: i32, lean: bool, held: &impl Fn(&Key) -> bool, out: &mut Vec<Cand>) {
+    let squeeze = lean && open_above(cubes, me);
     let mut tall: Vec<(DVec3, DVec3)> = Vec::new();
     for c in cubes {
         let (lo, hi) = (c.min, c.max());
@@ -60,6 +78,9 @@ pub fn offer(cubes: &[Cube], view: &View, me: &Body, body: i32, held: &impl Fn(&
     }
     for c in cubes {
         let (lo, hi) = (c.min, c.max());
+        if squeeze && shoulder(me, lo, hi) {
+            continue;
+        }
         if me.over(lo, hi) && lo.y > me.foot.y + STEP && HEAD_CLEAR.load(std::sync::atomic::Ordering::Relaxed) {
             continue;
         }

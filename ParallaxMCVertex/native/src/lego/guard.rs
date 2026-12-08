@@ -18,7 +18,7 @@ pub const WEDGE_BACK: f64 = 0.6;
 pub const WEDGE_PACE: f64 = 0.3;
 const DEEP: f64 = 0.0;
 const ROOM: f64 = 0.1;
-pub const CROSS_FALL: f64 = 0.3;
+pub const CROSS_FALL: f64 = 0.15;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Guard {
