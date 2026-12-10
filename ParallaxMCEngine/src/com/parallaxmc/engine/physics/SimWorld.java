@@ -45,6 +45,7 @@ public final class SimWorld {
     public final LongLinkedOpenHashSet requests = new LongLinkedOpenHashSet();
     public final LongOpenHashSet loaded = new LongOpenHashSet();
     public final LongOpenHashSet dirty = new LongOpenHashSet();
+    public final LongOpenHashSet checked = new LongOpenHashSet();
     public final Long2IntOpenHashMap hashes = new Long2IntOpenHashMap();
     public final LongArrayList scan = new LongArrayList();
     public final Int2ObjectOpenHashMap<double[]> carry = new Int2ObjectOpenHashMap<>();

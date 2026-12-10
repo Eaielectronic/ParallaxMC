@@ -674,3 +674,7 @@ menu.action.staff.lore: "Right click a structure: grab it.\nIt follows your gaze
 engine.cleanup.soon: "&eParallaxMC: lone blocks will be cleaned up in 30 seconds."
 engine.cleanup.done: "&7ParallaxMC: {0} lone block(s) removed."
 engine.store.monde_regenere: "{0} structure(s) skipped: their world was regenerated."
+engine.yard.generateur_etranger: "the yard world {0} was loaded by another plugin without the ParallaxMC void generator; remove it from that plugin's configuration or give it the ParallaxMC generator"
+engine.worlds.structures_rangees: "world {0} unloaded: {1} structure(s) put aside, they come back when it loads again"
+engine.worlds.structures_revenues: "world {0} loaded: {1} structure(s) restored"
+engine.worlds.chantier_garde: "unloading the yard {0} refused: structures still keep their blocks there"

@@ -37,6 +37,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
@@ -151,6 +152,10 @@ public final class Net {
 
     public static Packet<ClientGamePacketListener> remove(int[] ids) {
         return new ClientboundRemoveEntitiesPacket(ids);
+    }
+
+    public static Packet<ClientGamePacketListener> clearActionBar() {
+        return new ClientboundSetActionBarTextPacket(Component.empty());
     }
 
     public static Packet<ClientGamePacketListener> passengers(int vehicle, int... riders) {

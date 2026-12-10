@@ -376,6 +376,17 @@ public final class Shadows implements Listener {
         changed = true;
     }
 
+    public void forget(World w) {
+        for (Map.Entry<Integer, SimWorld> en : new ArrayList<>(worldOf.entrySet())) {
+            if (en.getValue().world == w) {
+                clear(en.getKey(), false);
+            }
+        }
+        everywhere.remove(w);
+        truth.remove(w);
+        persist();
+    }
+
     public void clearAll() {
         for (Integer id : new ArrayList<>(cast.keySet())) {
             clear(id, false);
@@ -420,41 +431,23 @@ public final class Shadows implements Listener {
     }
 
     public void recover() {
-        File f = file();
-        if (!f.exists()) {
-            return;
-        }
-        int n = 0;
-        try {
-            for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
-                String[] p = line.trim().split(" ");
-                if (p.length == 6) {
-                    World u = Bukkit.getWorld(p[0]);
-                    if (u == null || !u.getUID().toString().equals(p[1])) {
-                        continue;
-                    }
-                    p = new String[] {p[0], p[2], p[3], p[4], p[5]};
-                }
-                if (p.length != 5) {
-                    continue;
-                }
-                World w = Bukkit.getWorld(p[0]);
-                if (w == null) {
-                    continue;
-                }
-                ServerLevel wl = ((CraftWorld) w).getHandle();
-                BlockPos bp = new BlockPos(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
-                if (Block.getId(wl.getBlockState(bp)) == Integer.parseInt(p[4])) {
-                    wl.setBlock(bp, Blocks.AIR.defaultBlockState(), CLEAR);
-                    n++;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        f.delete();
+        int n = Leftovers.recover(file(), 5, Shadows::orphan);
         if (n > 0) {
             plugin.getLogger().info(Lang.t("engine.shadows.ombre_collision_orpheline_retiree", n));
         }
+    }
+
+    public void resume(World w) {
+        Leftovers.resume(file(), w, 5, Shadows::orphan);
+    }
+
+    private static boolean orphan(ServerLevel wl, String[] p) {
+        BlockPos bp = new BlockPos(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
+        if (Block.getId(wl.getBlockState(bp)) == Integer.parseInt(p[4])) {
+            wl.setBlock(bp, Blocks.AIR.defaultBlockState(), CLEAR);
+            return true;
+        }
+        return false;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

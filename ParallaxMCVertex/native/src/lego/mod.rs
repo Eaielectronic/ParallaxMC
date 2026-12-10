@@ -11,6 +11,7 @@ mod ramp;
 pub mod ride;
 pub mod shape;
 pub mod shell;
+pub mod tread;
 
 #[cfg(test)]
 mod sim;
@@ -48,6 +49,7 @@ pub struct Lego {
     base: IVec3,
     pub far: far::Far,
     pub used: u32,
+    sticky: tread::Sticky,
 }
 
 impl Lego {
@@ -62,6 +64,7 @@ impl Lego {
     pub fn forget(&mut self) {
         self.anchor = None;
         self.memory = Memory::default();
+        self.sticky.clear();
     }
 
     pub fn build(&mut self, shell: &Shell, table: &Table, frame: &Frame, view: &View, out: &mut Vec<Cube>) -> Stats {
@@ -128,6 +131,7 @@ impl Lego {
         for c in out[first..].iter_mut() {
             c.key += IVec3::new(b.x * 8, b.y, b.z);
         }
+        tread::flatten(&mut out[first..], view, &mut self.sticky);
         if view.pad {
             let first = out.len();
             pads::pads(shell, table, frame, view, out);

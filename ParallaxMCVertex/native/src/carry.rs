@@ -525,7 +525,13 @@ impl Vertex {
                 }
                 p.guard.fired(lag);
             }
-            p.rescue_now = rescue;
+            p.rescue_now = rescue.map(|(ry, rd)| {
+                let at = DVec3::new(pos.x + rd.x, ry, pos.z + rd.z);
+                match p.boxes.top_under(at, crate::lego::player::STEP, crate::lego::guard::ABOVE) {
+                    Some(t) if t + crate::lego::guard::ABOVE > ry => (t + crate::lego::guard::ABOVE, rd),
+                    _ => (ry, rd),
+                }
+            });
         }
     }
 

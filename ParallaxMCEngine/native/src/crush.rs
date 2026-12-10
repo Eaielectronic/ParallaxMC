@@ -1,0 +1,259 @@
+use crate::proto::Writer;
+use crate::tests::{answer, height, material, Engine};
+
+const WOOD: u16 = 1;
+const STONE: u16 = 2;
+
+fn block(w: &mut Writer, id: i32, kind: u8, origin: [f64; 3], size: [i32; 3], mat: u16) {
+    w.u8(3);
+    w.i32(id);
+    w.u8(kind);
+    w.u8(0);
+    for v in origin {
+        w.f64(v);
+    }
+    for v in [0.0f32, 0.0, 0.0, 1.0] {
+        w.f32(v);
+    }
+    w.u32((size[0] * size[1] * size[2]) as u32);
+    for y in 0..size[1] {
+        for z in 0..size[2] {
+            for x in 0..size[0] {
+                w.i16(x as i16);
+                w.i16(y as i16);
+                w.i16(z as i16);
+                w.u16(mat);
+            }
+        }
+    }
+}
+
+fn velocity(w: &mut Writer, id: i32, v: [f32; 3]) {
+    w.u8(6);
+    w.i32(id);
+    for x in v {
+        w.f32(x);
+    }
+    for _ in 0..3 {
+        w.f32(0.0);
+    }
+}
+
+fn presence(w: &mut Writer, at: [f64; 3]) {
+    w.u8(11);
+    w.u16(1);
+    w.i32(7);
+    for v in at {
+        w.f64(v);
+    }
+    w.u8(1);
+    w.u8(0);
+}
+
+struct Run {
+    e: Engine,
+    next: Writer,
+    slab: Option<i32>,
+    low: std::collections::HashMap<i32, f64>,
+    last: std::collections::HashMap<i32, f64>,
+}
+
+impl Run {
+    fn new() -> Run {
+        let mut next = Writer::default();
+        material(&mut next, WOOD, 600.0);
+        material(&mut next, STONE, 2400.0);
+        Run { e: Engine::new(), next, slab: None, low: Default::default(), last: Default::default() }
+    }
+
+    fn tick(&mut self, extra: impl FnOnce(&mut Writer), ids: &[i32]) {
+        presence(&mut self.next, [8.0, 0.0, 8.0]);
+        extra(&mut self.next);
+        self.e.step(&self.next.buf).unwrap();
+        self.next = Writer::default();
+        match self.slab {
+            Some(y) => slab(&self.e, &mut self.next, y),
+            None => answer(&self.e, &mut self.next),
+        }
+        for &id in ids {
+            if let Some(y) = height(&self.e, id) {
+                let l = self.low.entry(id).or_insert(y);
+                *l = l.min(y);
+                self.last.insert(id, y);
+            }
+        }
+    }
+}
+
+fn slab(e: &Engine, w: &mut Writer, at: i32) {
+    for (kind, data) in crate::tests::records(&e.out.buf) {
+        if kind == crate::world::OUT_SECTION_REQ {
+            let mut rd = crate::proto::Reader::new(&data);
+            let (x, y, z) = (rd.i32().unwrap(), rd.i32().unwrap(), rd.i32().unwrap());
+            w.u8(9);
+            w.i32(x);
+            w.i32(y);
+            w.i32(z);
+            if y == at.div_euclid(16) {
+                w.u8(1);
+                for ly in 0..16 {
+                    for _ in 0..256 {
+                        w.u8(if ly == at.rem_euclid(16) { crate::terrain::SOLID } else { crate::terrain::AIR });
+                    }
+                }
+            } else {
+                w.u8(0);
+                w.u8(crate::terrain::AIR);
+            }
+        }
+    }
+}
+
+fn chests(r: &mut Run) -> Vec<i32> {
+    let mut ids = Vec::new();
+    let mut w = Writer::default();
+    for x in 0..4 {
+        for z in 0..4 {
+            let id = 100 + x * 4 + z;
+            block(&mut w, id, 0, [x as f64 * 1.5 + 2.0, 0.0, z as f64 * 1.5 + 2.0], [1, 1, 1], WOOD);
+            ids.push(id);
+        }
+    }
+    let buf = w.buf;
+    r.tick(|n| n.buf.extend_from_slice(&buf), &ids);
+    for _ in 0..200 {
+        r.tick(|_| {}, &ids);
+    }
+    ids
+}
+
+fn crush(floor: bool, speed: f32, size: [i32; 3], kind: u8, down: f32) -> (Vec<(i32, f64)>, Vec<(i32, f64)>) {
+    let mut r = Run::new();
+    let base = if floor { 4.0 } else { 0.0 };
+    if floor {
+        let mut w = Writer::default();
+        block(&mut w, 2, 2, [-30.0, 3.0, -20.0], [60, 1, 48], STONE);
+        let buf = w.buf;
+        r.tick(|n| n.buf.extend_from_slice(&buf), &[]);
+    }
+    let mut ids = Vec::new();
+    let mut w = Writer::default();
+    for x in 0..4 {
+        for z in 0..4 {
+            let id = 100 + x * 4 + z;
+            block(&mut w, id, 0, [x as f64 * 1.5 + 2.0, base, z as f64 * 1.5 + 2.0], [1, 1, 1], WOOD);
+            ids.push(id);
+        }
+    }
+    let buf = w.buf;
+    r.tick(|n| n.buf.extend_from_slice(&buf), &ids);
+    for _ in 0..200 {
+        r.tick(|_| {}, &ids);
+    }
+    let mut w = Writer::default();
+    block(&mut w, 1, kind, [0.0, base + 1.05, 0.0], size, STONE);
+    if down != 0.0 {
+        w.u8(13);
+        w.i32(1);
+        w.f32(0.0);
+    }
+    let buf = w.buf;
+    r.tick(|n| n.buf.extend_from_slice(&buf), &ids);
+    for _ in 0..60 {
+        r.tick(|_| {}, &ids);
+    }
+    r.low = r.last.clone();
+    for t in 0..240 {
+        let v = if t < 200 { [speed, -down, speed * 0.3] } else { [0.0, 0.0, 0.0] };
+        r.tick(|n| velocity(n, 1, v), &ids);
+    }
+    for _ in 0..100 {
+        r.tick(|_| {}, &ids);
+    }
+    let low = ids.iter().map(|id| (*id, r.low[id] - base)).collect();
+    let fin = ids.iter().map(|id| (*id, r.last[id] - base)).collect();
+    (low, fin)
+}
+
+#[test]
+fn coffres_ecrases_par_une_grosse_boite_restent_sur_le_sol() {
+    let mut bad = Vec::new();
+    for floor in [false, true] {
+        for (kind, down, speed) in [(0u8, 0.0f32, 0.5f32), (0, 0.0, 6.0), (0, 8.0, 2.0), (0, 25.0, 6.0), (1, 0.0, 2.0), (1, 3.0, 2.0)] {
+            for size in [[10, 3, 10], [16, 6, 16]] {
+                let (low, fin) = crush(floor, speed, size, kind, down);
+                let worst = low.iter().map(|l| l.1).fold(f64::MAX, f64::min);
+                let sunk = fin.iter().filter(|f| f.1 < 0.3).count();
+                eprintln!("plancher={floor} genre={kind} descente={down} vitesse={speed} boite={size:?} plus_bas={worst:.3} enfonces={sunk}");
+                if worst < -0.45 || sunk > 0 || down == 0.0 && worst < 0.3 {
+                    bad.push((floor, kind, down, speed, size, worst, sunk));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn coffres_laches_de_haut_ne_traversent_pas() {
+    let mut r = Run::new();
+    let mut w = Writer::default();
+    block(&mut w, 1, 2, [-20.0, 3.0, -20.0], [48, 1, 48], STONE);
+    let mut ids = Vec::new();
+    for k in 0..8 {
+        let id = 200 + k;
+        block(&mut w, id, 0, [k as f64 * 1.5, 40.0 + k as f64 * 6.0, 4.0], [1, 1, 1], WOOD);
+        ids.push(id);
+    }
+    let buf = w.buf;
+    r.tick(|n| n.buf.extend_from_slice(&buf), &ids);
+    for _ in 0..300 {
+        r.tick(|_| {}, &ids);
+    }
+    let fin: Vec<(i32, f64)> = ids.iter().map(|id| (*id, r.last[id])).collect();
+    eprintln!("final {fin:?}");
+    assert!(fin.iter().all(|(_, y)| *y > 4.2), "{fin:?}");
+}
+
+#[test]
+fn blocs_laches_sur_le_sol_n_y_entrent_pas() {
+    let mut r = Run::new();
+    let mut w = Writer::default();
+    let mut ids = Vec::new();
+    for k in 0..8 {
+        let id = 300 + k;
+        block(&mut w, id, 0, [k as f64 * 2.0, 30.0 + k as f64 * 8.0, 4.0], [1, 1, 1], if k % 2 == 0 { WOOD } else { STONE });
+        ids.push(id);
+    }
+    let buf = w.buf;
+    r.tick(|n| n.buf.extend_from_slice(&buf), &ids);
+    for _ in 0..300 {
+        r.tick(|_| {}, &ids);
+    }
+    let low: Vec<(i32, f64)> = ids.iter().map(|id| (*id, r.low[id])).collect();
+    let fin: Vec<(i32, f64)> = ids.iter().map(|id| (*id, r.last[id])).collect();
+    eprintln!("plus bas {low:?}\nfinal {fin:?}");
+    assert!(fin.iter().all(|(_, y)| *y > 0.4), "{fin:?}");
+    assert!(low.iter().all(|(_, y)| *y > 0.0), "{low:?}");
+}
+
+#[test]
+fn coffres_laches_sur_un_plancher_de_terrain_restent_dessus() {
+    let mut r = Run::new();
+    r.slab = Some(3);
+    let mut w = Writer::default();
+    let mut ids = Vec::new();
+    for k in 0..12 {
+        let id = 400 + k;
+        block(&mut w, id, 0, [(k % 4) as f64 * 2.0, 40.0 + (k / 4) as f64 * 2.0, (k / 4) as f64 * 2.0], [1, 1, 1], WOOD);
+        ids.push(id);
+    }
+    let buf = w.buf;
+    r.tick(|n| n.buf.extend_from_slice(&buf), &ids);
+    for _ in 0..200 {
+        r.tick(|_| {}, &ids);
+    }
+    let fin: Vec<(i32, f64)> = ids.iter().map(|id| (*id, r.last[id])).collect();
+    eprintln!("final {fin:?}");
+    assert!(fin.iter().all(|(_, y)| *y > 4.2), "{fin:?}");
+}

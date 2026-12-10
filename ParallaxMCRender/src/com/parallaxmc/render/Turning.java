@@ -20,6 +20,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.ItemStack;
@@ -32,7 +33,10 @@ public final class Turning implements Listener {
         public int changed = -1000;
         public Vector3f axis = new Vector3f(0, 1, 0);
         public int quarters;
+        public int pick;
     }
+
+    private static final String[] AXES = {"", "X", "Y", "Z"};
 
     private static final Map<UUID, Turn> turns = new HashMap<>();
     private final Host plugin;
@@ -65,6 +69,50 @@ public final class Turning implements Listener {
         return Editor.building.contains(p.getUniqueId()) && BlockRules.placed(hand.getType()) != null;
     }
 
+    private Turn turn(Player p) {
+        Turn t = turns.computeIfAbsent(p.getUniqueId(), k -> new Turn());
+        Material hand = p.getInventory().getItemInMainHand().getType();
+        if (t.item != hand) {
+            t.o = 0;
+            t.quarters = 0;
+            t.item = hand;
+        }
+        return t;
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onDrop(PlayerDropItemEvent ev) {
+        Player p = ev.getPlayer();
+        if (!active(p, true)) {
+            return;
+        }
+        Pick.Hit h = interact.aim(p);
+        if (h == null) {
+            return;
+        }
+        ev.setCancelled(true);
+        Turn t = turn(p);
+        t.pick = (t.pick + 1) % AXES.length;
+        t.changed = Bukkit.getCurrentTick();
+        t.axis = axisOf(h, t.pick);
+        p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.35f, 0.9f + 0.15f * t.pick);
+        p.sendActionBar(Component.text(Lang.t("render.turning.axe_choisi", t.pick == 0 ? Lang.raw("render.turning.face_visee") : AXES[t.pick]), NamedTextColor.AQUA));
+    }
+
+    private static Direction fixed(int pick) {
+        return switch (pick) {
+            case 1 -> Direction.EAST;
+            case 2 -> Direction.UP;
+            default -> Direction.SOUTH;
+        };
+    }
+
+    private static Vector3f axisOf(Pick.Hit h, int pick) {
+        Structure s = h.s;
+        Direction n = pick == 0 ? Direction.getApproximateNearest((float) h.normal[0], (float) h.normal[1], (float) h.normal[2]) : Orient.apply(Orient.upright(s.quat()), fixed(pick));
+        return s.quat().transform(new Vector3f(n.getStepX(), n.getStepY(), n.getStepZ()));
+    }
+
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onSwap(PlayerSwapHandItemsEvent ev) {
         Player p = ev.getPlayer();
@@ -76,13 +124,7 @@ public final class Turning implements Listener {
             return;
         }
         ev.setCancelled(true);
-        Turn t = turns.computeIfAbsent(p.getUniqueId(), k -> new Turn());
-        Material hand = p.getInventory().getItemInMainHand().getType();
-        if (t.item != hand) {
-            t.o = 0;
-            t.quarters = 0;
-            t.item = hand;
-        }
+        Turn t = turn(p);
         if (p.isSneaking()) {
             t.o = 0;
             t.quarters = 0;
@@ -93,13 +135,12 @@ public final class Turning implements Listener {
         }
         Structure s = h.s;
         int up = Orient.upright(s.quat());
-        Direction n = Direction.getApproximateNearest((float) h.normal[0], (float) h.normal[1], (float) h.normal[2]);
-        Direction inBlock = Orient.apply(Orient.inv(up), n);
+        Direction inBlock = t.pick == 0 ? Orient.apply(Orient.inv(up), Direction.getApproximateNearest((float) h.normal[0], (float) h.normal[1], (float) h.normal[2])) : fixed(t.pick);
         boolean positive = inBlock.getAxisDirection() == Direction.AxisDirection.POSITIVE;
         t.o = Orient.mul(Orient.turn(inBlock.getAxis(), positive), t.o);
         t.quarters = Math.floorMod(t.quarters + 1, 4);
         t.changed = Bukkit.getCurrentTick();
-        t.axis = s.quat().transform(new Vector3f(n.getStepX(), n.getStepY(), n.getStepZ()));
+        t.axis = axisOf(h, t.pick);
         p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.35f, 1.4f + 0.15f * t.quarters);
         tell(p, t, inBlock.getAxis());
     }
@@ -115,6 +156,7 @@ public final class Turning implements Listener {
             case Y -> "Y";
             default -> "Z";
         };
-        p.sendActionBar(Component.text(Lang.t("render.turning.rotation_autour_axe_face_visee", (t.quarters * 90), name), NamedTextColor.AQUA));
+        String key = t.pick == 0 ? "render.turning.rotation_autour_axe_face_visee" : "render.turning.rotation_autour_axe_choisi";
+        p.sendActionBar(Component.text(Lang.t(key, (t.quarters * 90), name), NamedTextColor.AQUA));
     }
 }

@@ -186,6 +186,7 @@ pub struct Proto {
     pub offset: Pose,
 }
 
+pub const SOFT_CCD: f32 = 4.0;
 pub const FLAG_BUOYANCY: u8 = 1;
 pub const FLAG_CCD: u8 = 2;
 pub const FLAG_LOCK_ROT: u8 = 4;
@@ -378,6 +379,9 @@ pub fn rigid_builder(proto: &Proto, pos: Vec3, rot: Quat) -> RigidBodyBuilder {
         _ => RigidBodyBuilder::dynamic(),
     };
     let mut b = b.pose(Pose::from_parts(pos, rot)).ccd_enabled(proto.flags & FLAG_CCD != 0);
+    if proto.kind == KIND_DYNAMIC {
+        b = b.soft_ccd_prediction(SOFT_CCD);
+    }
     if proto.flags & FLAG_LOCK_ROT != 0 {
         b = b.lock_rotations();
     }

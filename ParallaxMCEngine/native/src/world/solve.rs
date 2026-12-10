@@ -337,6 +337,26 @@ impl World {
         false
     }
 
+    pub(super) fn unpinned(&self, id: i32, lin: Vec3) -> Vec3 {
+        let Some(b) = self.bodies.get(&id) else { return lin };
+        if !self.lanes[b.lane].bodies[b.handle].is_dynamic() || lin.length_squared() < 1e-8 {
+            return lin;
+        }
+        let (pos, _) = self.body_world_pose(b);
+        let dt = 0.05f32;
+        let pinned = |v: Vec3| self.pins_dynamic(id, pos, (v * dt).as_dvec3(), (v.length() * dt) as f64 + 1.0);
+        if !pinned(lin) {
+            return lin;
+        }
+        for keep in [Vec3::new(1.0, 0.0, 1.0), Vec3::new(0.0, 1.0, 1.0), Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 1.0, 0.0)] {
+            let v = lin * keep;
+            if v.length_squared() > 1e-8 && !pinned(v) {
+                return v;
+            }
+        }
+        Vec3::ZERO
+    }
+
     pub(super) fn deep_overlap(a: &Body, pa: DVec3, qa: Quat, b: &Body, pb: DVec3, qb: Quat, limit: usize) -> usize {
         let inv = qb.inverse();
         let mut count = 0;

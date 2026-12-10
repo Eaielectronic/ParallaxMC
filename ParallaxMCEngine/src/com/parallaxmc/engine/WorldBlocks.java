@@ -100,6 +100,11 @@ public final class WorldBlocks {
         Terrain.ghost(wl, k, false);
     }
 
+    public void forget(ServerLevel wl) {
+        claims.remove(wl);
+        Terrain.forget(wl);
+    }
+
     private Claim claim(ServerLevel wl, long k) {
         Long2ObjectOpenHashMap<Claim> m = claims.get(wl);
         return m == null ? null : m.get(k);

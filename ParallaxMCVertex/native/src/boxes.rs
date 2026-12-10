@@ -73,6 +73,7 @@ impl Vertex {
                 {
                     let rb = &world.lanes[b.lane].bodies[b.handle];
                     view.pace = DVec3::new(own.x, 0.0, own.z).length();
+                    view.drift = own * horizon as f64;
                     view.still = rb.is_fixed() || rb.is_sleeping() || (rb.linvel().length_squared() < 1e-8 && rb.angvel().length_squared() < 1e-8);
                 }
                 cubes.clear();

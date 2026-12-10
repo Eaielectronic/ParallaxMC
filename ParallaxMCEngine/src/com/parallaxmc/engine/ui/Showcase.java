@@ -68,7 +68,7 @@ public final class Showcase {
         Structure first = null;
         for (int i = 0; i < count; i++) {
             int layer = i / (side * side), at = i % (side * side);
-            Structure st = part(sw, name, Structure.DYNAMIC, 0, List.<int[]>of(new int[] {0, 0, 0, 0}), new Material[] {mat}, ox + (at % side) * 2, oy + layer * 2, oz + (at / side) * 2);
+            Structure st = part(sw, name, Structure.DYNAMIC, Structure.F_BUOYANCY, List.<int[]>of(new int[] {0, 0, 0, 0}), new Material[] {mat}, ox + (at % side) * 2, oy + layer * 2, oz + (at / side) * 2);
             if (first == null) first = st;
         }
         return first;

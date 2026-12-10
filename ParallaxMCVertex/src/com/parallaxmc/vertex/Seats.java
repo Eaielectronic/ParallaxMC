@@ -539,6 +539,9 @@ public final class Seats {
                 v.out.add(Net.spawn(t.entityId, Kinds.ITEM_DISPLAY, e[0], e[1], e[2]));
                 v.out.add(Net.data(t.entityId, Net.root(t.s.interp < 0 ? engine.interp : t.s.interp)));
                 v.out.add(Net.passengers(t.entityId, t.playerId));
+                if (t.w != null && !t.manual) {
+                    v.out.add(Net.clearActionBar());
+                }
             } else {
                 v.out.add(Net.teleport(t.entityId, e[0], e[1], e[2]));
                 if (t.age % 20 == 1) {

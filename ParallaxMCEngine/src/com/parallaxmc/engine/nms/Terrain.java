@@ -55,6 +55,11 @@ public final class Terrain {
         }
     }
 
+    public static void forget(ServerLevel level) {
+        GHOSTS.remove(level);
+        GHOST_SECTIONS.remove(level);
+    }
+
     public static boolean ghosted(ServerLevel level, long pos) {
         LongOpenHashSet g = GHOSTS.get(level);
         return g != null && g.contains(pos);

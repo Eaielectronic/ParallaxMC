@@ -59,6 +59,8 @@ public final class Editor {
     public static final int FLAME = 0xFF6A1A;
     public static final int LIME = 0x77FF99;
     public static final int FULL_LIGHT = (15 << 4) | (15 << 20);
+    static final Material[] AXIS_BLOCKS = {Material.LIGHT_BLUE_CONCRETE, Material.RED_CONCRETE, Material.LIME_CONCRETE, Material.BLUE_CONCRETE};
+    static final int[] AXIS_GLOW = {0x55CCFF, 0xFF5555, 0x55FF55, 0x5577FF};
     public static final int MAX_ROLES = 160;
     public static final int MAX_PREVIEW = 700;
     public static final int MAX_FLASH = 500;
@@ -90,6 +92,7 @@ public final class Editor {
         public boolean shown2;
         public int id3 = -1;
         public boolean shown3;
+        public int pick3 = -1;
         public BlockState state2;
         public BlockState state;
         public int color;
@@ -345,12 +348,13 @@ public final class Editor {
             float len = 1.8f, th = 0.045f;
             Vector3f center = q0.transform(new Vector3f(lx + 0.5f - s.comX, ly + 0.5f - s.comY, lz + 0.5f - s.comZ));
             Meta v3 = new Meta();
-            if (fresh) {
-                v3.put(Net.BLOCK, Shapes.state(Material.LIGHT_BLUE_CONCRETE));
+            if (fresh || g.pick3 != turn.pick) {
+                v3.put(Net.BLOCK, Shapes.state(AXIS_BLOCKS[turn.pick]));
                 v3.put(Net.FLAGS, (byte) 0x40);
-                v3.put(Net.GLOW, 0x55CCFF);
+                v3.put(Net.GLOW, AXIS_GLOW[turn.pick]);
                 v3.put(Net.BRIGHTNESS, FULL_LIGHT);
                 v3.put(Net.VIEW_RANGE, 2f);
+                g.pick3 = turn.pick;
             }
             float grow = Math.min(1f, (since + 1) / 4f) * (since > 14 ? Math.max(0.05f, (20 - since) / 6f) : 1f);
             v3.put(Net.TRANSLATION, new Vector3f(center).sub(bar.transform(new Vector3f(th / 2f, len * grow / 2f, th / 2f))));

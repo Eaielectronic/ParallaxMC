@@ -142,6 +142,16 @@ Close to the player, the structure gets sampled on a grid of 0.25-block cells. T
 
 Open doors and open trapdoors have no collision, so you can walk through a doorway at any angle. Closed doors block you.
 
+### Leaning walls
+
+A wall of a tilted structure is a staircase of thin layers of cubes, each shifted a little from the one below. The vanilla client steps onto any ledge it can reach while walking into a wall, and takes the step as soon as it moves forward at all, even by a hundredth of a block. So without care, walking into a wall leaning by a few degrees climbs it one layer per tick.
+
+To prevent this, a ledge narrower than a walkable slope gets filled. The limit is the same 50 degrees as steep slopes: a step whose run is shorter than its rise divided by tan 50° becomes part of the wall. Real stairs, slabs and gentle slopes keep their steps.
+
+Filling only moves cubes toward the player while they are still out of the player's reach, so with the player's ping and speed, a cube never moves into the player. Once filled, a cube stays filled as long as its shape doesn't change. A wall never moves back away from a player who is pushing against it.
+
+Walls are placed on the real face of the structure, with no slack. An earlier slack of a few centimetres let the player sink into a wall a little more on every update, until they went through.
+
 ### Distance rings
 
 The boxes get coarser the further away they are:
@@ -172,10 +182,12 @@ When a player gets teleported near a structure, the server sets their gravity to
 
 If a player still ends up inside a structure, the server pushes them out, preferring the way they came from. It only puts them back on top as a last resort. If a player falls through the top of a block of a structure, even while that structure carries them, the server puts them back on that block at once.
 
+A correction never puts the player inside a box their client has. The height it uses is raised above the top of the boxes under the target, not only above the real surface. Otherwise the feet could end up a few centimetres inside a box, the client would ignore that box, and the player would fall through.
+
 ### Known limits
 
 - A wall rotated at an angle is a staircase of cubes. Sliding along it can feel a bit notched.
-- Walls that lean hard (about 20 degrees or more) can have small ledges.
+- On a structure tilted by about 25 degrees, the deck is a steep staircase. In the corner where it meets a wall, you can stand up to a step higher than the deck.
 - Deck mode (next section) is the better option for very rough ships.
 
 ## Deck mode
@@ -353,5 +365,16 @@ Minecarts on the rails of a structure stay on it when you place or break blocks 
 - Right-click a vehicle: drive it, or sit as a passenger if there's already a pilot.
 - Right-click the burner with an empty hand: sets its power.
 - Right-click with a block in hand: places the block on the structure. Use Shift to place it while aiming at a seat.
+- In build mode, with a block in hand, aiming at a structure: `F` turns the block a quarter turn, `Q` changes the axis of the turn, and Shift + `F` puts the block back straight. See [Turning a block before placing it](#turning-a-block-before-placing-it).
+
+### Turning a block before placing it
+
+`Q` cycles through four axes: the targeted face (the default), then X, Y and Z. X, Y and Z are the axes of the structure, with Y the one closest to straight up. Each press of `F` turns the block in your hand a quarter turn around the chosen axis. The placement preview shows the axis for a second, in light blue for the targeted face, red for X, green for Y and blue for Z. While you aim at a structure in build mode with a block in hand, `Q` doesn't drop the item. The rotation is kept until you change the item in your hand.
+
+Blocks that need support, like redstone dust, torches and rails, ignore the rotation when it would leave them without support. They're placed the way vanilla places them.
+
+### Aiming at blocks on a structure
+
+The server aims at the real outline of each block on a structure, like vanilla. Redstone dust, carpets, rails, torches, buttons, slabs and the other blocks that aren't full cubes can be aimed past. Before, every block counted as a full cube, so a click aimed at the floor just behind a redstone dust hit the dust instead, and the block went to the wrong cell. On rotated blocks, the outline is turned with the block.
 
 Structures only keep their position across restarts after `/parallax save` or a normal shutdown (see [installation.md](installation.md#updating)).

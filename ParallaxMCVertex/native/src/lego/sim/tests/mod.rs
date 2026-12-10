@@ -7,6 +7,7 @@ use super::report::{Summary, cubes, slice, summarize};
 use super::scene::{self, Scene};
 
 mod bac;
+mod mur;
 
 fn deg(d: f32) -> f32 {
     d.to_radians()

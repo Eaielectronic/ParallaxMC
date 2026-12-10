@@ -1,9 +1,19 @@
 package com.parallaxmc.engine.physics;
 
+import com.parallaxmc.engine.Orient;
 import com.parallaxmc.engine.Structure;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -18,6 +28,42 @@ public final class Pick {
     }
 
     private Pick() {
+    }
+
+    private static final Map<BlockState, VoxelShape> OUTLINES = new IdentityHashMap<>();
+
+    private static VoxelShape outline(BlockState st) {
+        VoxelShape v = OUTLINES.get(st);
+        if (v == null) {
+            try {
+                v = st.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            } catch (RuntimeException ex) {
+                v = Shapes.block();
+            }
+            if (v.isEmpty() || v == Shapes.block()) {
+                v = Shapes.block();
+            }
+            OUTLINES.put(st, v);
+        }
+        return v;
+    }
+
+    private static float[] clip(Structure s, int idx, int x, int y, int z, Vector3f o, Vector3f d, float reach) {
+        VoxelShape shape = outline(s.states[idx]);
+        if (shape == Shapes.block()) {
+            return null;
+        }
+        int[] m = Orient.M[Orient.inv(s.o(idx))];
+        float ox = o.x - x - 0.5f, oy = o.y - y - 0.5f, oz = o.z - z - 0.5f;
+        Vec3 from = new Vec3(m[0] * ox + m[1] * oy + m[2] * oz + 0.5, m[3] * ox + m[4] * oy + m[5] * oz + 0.5, m[6] * ox + m[7] * oy + m[8] * oz + 0.5);
+        Vec3 dir = new Vec3(m[0] * d.x + m[1] * d.y + m[2] * d.z, m[3] * d.x + m[4] * d.y + m[5] * d.z, m[6] * d.x + m[7] * d.y + m[8] * d.z);
+        BlockHitResult r = shape.clip(from, from.add(dir.scale(reach)), BlockPos.ZERO);
+        if (r == null) {
+            return new float[0];
+        }
+        Direction n = Orient.apply(s.o(idx), r.getDirection());
+        float t = (float) r.getLocation().subtract(from).dot(dir);
+        return new float[] {t, n.getStepX(), n.getStepY(), n.getStepZ()};
     }
 
     public static Hit structures(SimWorld sw, double ex, double ey, double ez, double dx, double dy, double dz, double max) {
@@ -71,7 +117,19 @@ public final class Pick {
         Long2IntOpenHashMap cells = s.cells();
         for (int step = 0; step < 512 && t <= max; step++) {
             int idx = cells.get(Structure.key(x, y, z));
-            if (idx >= 0 && axis >= 0 && (through == null || !through.test(s.states[idx]))) {
+            float[] exact = idx >= 0 && (through == null || !through.test(s.states[idx])) ? clip(s, idx, x, y, z, o, d, (float) max + 2f) : null;
+            if (exact != null && exact.length > 0 && exact[0] <= max) {
+                Hit h = new Hit();
+                h.s = s;
+                h.voxel = idx;
+                h.dist = exact[0];
+                h.local = new float[] {o.x + d.x * exact[0], o.y + d.y * exact[0], o.z + d.z * exact[0]};
+                h.normal = new float[] {exact[1], exact[2], exact[3]};
+                h.world = new double[3];
+                s.worldOfLocalGrid(h.local[0], h.local[1], h.local[2], h.world);
+                return h;
+            }
+            if (idx >= 0 && axis >= 0 && exact == null && (through == null || !through.test(s.states[idx]))) {
                 Hit h = new Hit();
                 h.s = s;
                 h.voxel = idx;

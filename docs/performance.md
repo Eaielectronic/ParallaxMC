@@ -84,6 +84,12 @@ Objects piled against each other, for example 400 chests dropped into a tank, ar
 
 With 400 chests in a tank and a player walking on top, the server stays at 20 TPS, with about 11 ms per tick, and the player no longer falls through the heap.
 
+### Falling and squeezed objects
+
+- Moving objects look ahead along their path, up to 4 blocks per tick, so a fast fall doesn't skip a thin floor. A chest dropped from 40 blocks stays on a one-block floor. An object at rest pays nothing for this.
+- A velocity forced on an object, for example by the staff or the remote, is cut on the axes where it would push another object into the ground, a wall or a still structure. A large box dragged onto chests stops on them or slides over them, instead of pushing them through the floor. Kinematic structures already worked that way.
+- Blocks changed without an event, by `/fill`, `/setblock`, WorldEdit or another plugin, reach the physics within about 2 seconds. Sections near moving structures are checked every tick, so a floor built just under a falling object still catches it. Before, these changes were only seen when the section was reloaded.
+
 ## Per-player graphics quality
 
 Each player picks one of three levels on the Graphics page of the menu. The choice is saved per player, and it only changes that player's view.

@@ -16,8 +16,8 @@ pub const WALL: u8 = 5;
 pub static WALL_OUT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(50);
 pub static FLOOR_K: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(50);
 pub const HEAD_FROM: f64 = 1.45;
-pub static HEAD_GIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(120);
-pub static WALL_SLACK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(80);
+pub static HEAD_GIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static WALL_SLACK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub static SIDE_MID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static SIDE_BIAS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub static FLOOR_MID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -67,6 +67,7 @@ pub struct View {
     pub pace: f64,
     pub pad: bool,
     pub fall: f64,
+    pub drift: DVec3,
 }
 
 pub fn reach(vy: f64, ticks: usize) -> (f64, f64) {
@@ -97,6 +98,7 @@ impl View {
             pace: 0.0,
             pad: false,
             fall,
+            drift: DVec3::ZERO,
         }
     }
 

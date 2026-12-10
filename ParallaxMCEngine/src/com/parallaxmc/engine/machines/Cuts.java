@@ -34,6 +34,10 @@ public final class Cuts {
         }
     }
 
+    public void forget(World w) {
+        pending.remove(w);
+    }
+
     public void tick(Map<World, SimWorld> worlds) {
         now += 5;
         Iterator<Map.Entry<World, Long2IntOpenHashMap>> it = pending.entrySet().iterator();

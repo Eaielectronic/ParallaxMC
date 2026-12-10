@@ -18,13 +18,12 @@ DISK = 5000
 REFERENCE = "3e40d5a9"
 VELOCITY = "37de0f23"
 DIST = ROOT / "RustEngine" / "dist"
-CREATE = (DIST / "private" / "ParallaxMC-Create.jar", "/plugins/ParallaxMC-Create.jar")
 MODES = {
     "bundle": ["ParallaxMC.jar"],
     "split": ["ParallaxMC-Engine.jar", "ParallaxMC-Render.jar", "ParallaxMC-Vertex.jar"],
     "engine": ["ParallaxMC-Engine.jar"],
 }
-KNOWN = ["RustEngine.jar", "ParallaxMC.jar", "ParallaxMC-Engine.jar", "ParallaxMC-Render.jar", "ParallaxMC-Vertex.jar"]
+KNOWN = ["RustEngine.jar", "ParallaxMC-Create.jar", "ParallaxMC.jar", "ParallaxMC-Engine.jar", "ParallaxMC-Render.jar", "ParallaxMC-Vertex.jar"]
 ALLOWED = [{"uuid": "ade32b9c-bed4-4ad2-8de4-a231b2558f10", "name": "Craftelectron"}]
 STARTUP = ("java -Xms256M -XX:MaxRAMPercentage=62 -XX:+UseG1GC -XX:MaxGCPauseMillis=30 -XX:+UseCompactObjectHeaders -XX:CICompilerCount=2 "
            "-XX:ReservedCodeCacheSize=96M -XX:MaxMetaspaceSize=256M -XX:-UsePerfData -XX:+DisableExplicitGC "
@@ -123,7 +122,6 @@ def push(mode="bundle"):
             print("retrait impossible", name, str(e)[:80])
     for name in wanted:
         push_one(ident, DIST / name, "/plugins/" + name)
-    push_one(ident, *CREATE)
 
 
 def push_one(ident, local, path):

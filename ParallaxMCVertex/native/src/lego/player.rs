@@ -174,6 +174,14 @@ impl Slots {
         Some(Support { top, rise, under })
     }
 
+    pub fn top_under(&self, foot: DVec3, up: f64, down: f64) -> Option<f64> {
+        self.shown.iter().flatten().filter_map(|(_, (p, z))| {
+            let h = *z as f64 * 0.5 + SIDE;
+            let top = p.y + *z as f64;
+            ((p.x - foot.x).abs() < h && (p.z - foot.z).abs() < h && top <= foot.y + up && top >= foot.y - down).then_some(top)
+        }).reduce(f64::max)
+    }
+
     pub fn resend(&mut self) {
         self.sent.iter_mut().for_each(|s| *s = None);
     }

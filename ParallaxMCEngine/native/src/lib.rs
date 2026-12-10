@@ -11,5 +11,8 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod crush;
+
 pub use layer::{Layer, Plain};
 pub use world::{Engine, World};

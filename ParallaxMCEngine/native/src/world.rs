@@ -536,6 +536,7 @@ impl<L: Layer> Engine<L> {
                     let lin = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
                     let ang = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
                     w.unsettle(id);
+                    let lin = w.unpinned(id, lin);
                     if let Some(b) = w.bodies.get_mut(&id) {
                         let rb = &mut w.lanes[b.lane].bodies[b.handle];
                         if rb.is_kinematic() {

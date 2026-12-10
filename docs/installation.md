@@ -70,6 +70,23 @@ Everything lives in `plugins/ParallaxMC/`.
 
 The engine also keeps some machine state here (relay and shadow files). The plugin manages those itself.
 
+## Worlds and world managers
+
+ParallaxMC works with plugins that load and unload worlds, such as Multiverse or minigame plugins.
+
+- A structure keeps its world. If that world isn't loaded when the server starts, for example because a world manager loads it later, the structure is kept aside. It comes back as soon as the world loads, with the blocks and containers it had. It also stays in `structures.yml` in the meantime, so saves don't lose it.
+- When a world unloads, its structures are saved, then removed from the engine, and the native physics world is freed. They come back when the world loads again.
+- Blocks the plugin placed in a world that wasn't loaded at startup (shadows, lights, relays) get cleaned up when that world loads.
+
+### Yard worlds
+
+Living blocks run in hidden yard worlds (see [gameplay.md](gameplay.md#living-blocks-in-the-nether-and-the-end)): `rustengine_chantier`, plus `rustengine_chantier_nether` and `rustengine_chantier_end` for structures in the Nether and the End. The Nether and End yards are only created or loaded when a structure needs them.
+
+- They use an empty generator, with no mob spawning, no weather and no daylight cycle.
+- Don't add them to a world manager. If a world manager loads one of them without the ParallaxMC generator, the plugin logs a warning. If you must declare one, give it the generator `ParallaxMC`.
+- Unloading the main yard, or a Nether or End yard that still holds structures, is refused while the plugin runs.
+- Map renderers (Dynmap, BlueMap, squaremap and the like) have nothing useful to show there. Exclude these worlds from them to save CPU.
+
 ## Migrating from RustEngine
 
 Older builds were called RustEngine and used `plugins/RustEngine/`. On startup, ParallaxMC copies that folder into `plugins/ParallaxMC/`, but only if all three of these are true:

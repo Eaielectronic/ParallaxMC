@@ -69,8 +69,11 @@ final class Springs {
     final Long2ObjectOpenHashMap<Spring> active = new Long2ObjectOpenHashMap<>();
 
     void tick() {
-        for (Long2ObjectMap.Entry<Spring> en : new ArrayList<>(active.long2ObjectEntrySet())) {
-            Spring sp = en.getValue();
+        for (long key : active.keySet().toLongArray()) {
+            Spring sp = active.get(key);
+            if (sp == null) {
+                continue;
+            }
             Structure s = yard.owners.get(sp.plot());
             FluidState fs = s == null ? Blocks.AIR.defaultBlockState().getFluidState() : yard.level(s).getFluidState(sp.from());
             boolean alive = s != null && s.hasInfo && (s.solid || Bridge.settled(s)) && !fs.isEmpty() && fs.getType().isSame(sp.state().getFluidState().getType());
@@ -78,11 +81,11 @@ final class Springs {
                 continue;
             }
             ServerLevel wl = ((CraftWorld) sp.w()).getHandle();
-            BlockPos wp = BlockPos.of(en.getLongKey());
+            BlockPos wp = BlockPos.of(key);
             if (wl.getBlockState(wp) == sp.state()) {
                 wl.setBlock(wp, Blocks.AIR.defaultBlockState(), 3);
             }
-            active.remove(en.getLongKey());
+            active.remove(key);
         }
     }
 

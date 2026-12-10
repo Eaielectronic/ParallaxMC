@@ -268,6 +268,17 @@ public final class Engine {
         if (yard != null) {
             yard.release(s);
         }
+        drop(s);
+    }
+
+    public void park(Structure s) {
+        if (yard != null) {
+            yard.park(s);
+        }
+        drop(s);
+    }
+
+    private void drop(Structure s) {
         SimWorld sw = s.world;
         sw.bodies.remove(s.id);
         sw.cmd().body(Cmd.BODY_REMOVE, s.id);
@@ -674,17 +685,33 @@ public final class Engine {
         if (sw.scan.isEmpty()) {
             sw.scan.addAll(sw.loaded);
         }
-        for (int n = 0; n < 2 && !sw.scan.isEmpty(); n++) {
-            long k = sw.scan.removeLong(sw.scan.size() - 1);
-            if (!sw.loaded.contains(k)) {
+        int round = Math.max(2, Math.min(SCAN_MAX, sw.loaded.size() / SCAN_TICKS + 1));
+        for (int n = 0; n < round && !sw.scan.isEmpty(); n++) {
+            rehash(sw, sw.scan.removeLong(sw.scan.size() - 1));
+        }
+        int near = 0;
+        for (Structure s : sw.bodies.values()) {
+            if (near >= SCAN_MAX) {
+                break;
+            }
+            float v = (float) Math.sqrt(s.lx * s.lx + s.ly * s.ly + s.lz * s.lz);
+            if (!s.hasInfo || v < 0.5f) {
                 continue;
             }
-            int h = Terrain.hash(sw.level, SimWorld.keyX(k), SimWorld.keyY(k), SimWorld.keyZ(k));
-            if (h != Integer.MIN_VALUE && h != sw.hashes.getOrDefault(k, h)) {
-                sw.hashes.put(k, h);
-                sw.dirty.add(k);
+            double r = s.radius + 1 + v * 0.5;
+            for (int sx = (int) Math.floor(s.px - r) >> 4; sx <= (int) Math.floor(s.px + r) >> 4 && near < SCAN_MAX; sx++) {
+                for (int sy = (int) Math.floor(s.py - r) >> 4; sy <= (int) Math.floor(s.py + r) >> 4 && near < SCAN_MAX; sy++) {
+                    for (int sz = (int) Math.floor(s.pz - r) >> 4; sz <= (int) Math.floor(s.pz + r) >> 4 && near < SCAN_MAX; sz++) {
+                        long k = SimWorld.sectionKey(sx, sy, sz);
+                        if (sw.checked.add(k)) {
+                            rehash(sw, k);
+                            near++;
+                        }
+                    }
+                }
             }
         }
+        sw.checked.clear();
         if (!sw.dirty.isEmpty()) {
             LongIterator d = sw.dirty.iterator();
             while (d.hasNext() && budget > 0) {
@@ -702,6 +729,19 @@ public final class Engine {
                     budget--;
                 }
             }
+        }
+    }
+
+    private static final int SCAN_MAX = 48;
+    private static final int SCAN_TICKS = 40;
+
+    private static void rehash(SimWorld sw, long k) {
+        if (!sw.loaded.contains(k)) {
+            return;
+        }
+        int h = Terrain.hash(sw.level, SimWorld.keyX(k), SimWorld.keyY(k), SimWorld.keyZ(k));
+        if (h != Integer.MIN_VALUE && h != sw.hashes.getOrDefault(k, h)) {
+            sw.dirty.add(k);
         }
     }
 
@@ -727,6 +767,15 @@ public final class Engine {
                     markDirty(w, sx << 4, sy << 4, sz << 4);
                 }
             }
+        }
+    }
+
+    public void close(SimWorld sw) {
+        worlds.remove(sw.world);
+        try {
+            sw.close();
+        } catch (Throwable t) {
+            plugin.getLogger().log(Level.WARNING, Lang.raw("engine.engine.fermeture_monde_natif"), t);
         }
     }
 

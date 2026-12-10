@@ -674,3 +674,7 @@ menu.action.staff.lore: "Clic droit sur une structure : l'attraper.\nElle suit t
 engine.cleanup.soon: "&eParallaxMC : nettoyage des blocs isolés dans 30 secondes."
 engine.cleanup.done: "&7ParallaxMC : {0} bloc(s) isolé(s) retiré(s)."
 engine.store.monde_regenere: "{0} structure(s) ignorée(s) : leur monde a été régénéré."
+engine.yard.generateur_etranger: "le monde chantier {0} a été chargé par un autre plugin sans le générateur vide de ParallaxMC ; retire-le de la configuration de ce plugin ou mets-lui le générateur ParallaxMC"
+engine.worlds.structures_rangees: "monde {0} déchargé : {1} structure(s) mise(s) de côté, elles reviendront à son rechargement"
+engine.worlds.structures_revenues: "monde {0} chargé : {1} structure(s) restaurée(s)"
+engine.worlds.chantier_garde: "déchargement du chantier {0} refusé : des structures y ont encore leurs blocs"

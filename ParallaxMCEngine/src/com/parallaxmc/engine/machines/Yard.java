@@ -167,13 +167,52 @@ public final class Yard {
     }
 
     public void start() {
-        for (int k = 0; k < NAMES.length; k++) {
-            sites[k] = SiteWorlds.open(NAMES[k], ENVS[k]);
-            siteLevels[k] = ((CraftWorld) sites[k]).getHandle();
-        }
+        open(0);
         mainWorld = sites[0];
         mainLevel = siteLevels[0];
         bridge.recover();
+    }
+
+    private World open(int k) {
+        if (sites[k] == null) {
+            sites[k] = SiteWorlds.open(NAMES[k], ENVS[k], plugin.getLogger());
+            siteLevels[k] = ((CraftWorld) sites[k]).getHandle();
+        }
+        return sites[k];
+    }
+
+    public static boolean siteName(String name) {
+        for (String n : NAMES) {
+            if (n.equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean holds(World w) {
+        for (int k = 0; k < sites.length; k++) {
+            if (sites[k] == w) {
+                if (k == 0) {
+                    return true;
+                }
+                for (Structure s : owners.values()) {
+                    if (site(s.world.world) == k) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    public void closed(World w) {
+        for (int k = 1; k < sites.length; k++) {
+            if (sites[k] == w) {
+                sites[k] = null;
+                siteLevels[k] = null;
+            }
+        }
     }
 
     public World world() {
@@ -192,16 +231,17 @@ public final class Yard {
     }
 
     public String siteUid(World real) {
-        World w = sites[site(real)];
-        return w == null ? null : w.getUID().toString();
+        return mainWorld == null ? null : open(site(real)).getUID().toString();
     }
 
     public World world(Structure s) {
-        return sites[site(s.world.world)];
+        return open(site(s.world.world));
     }
 
     public ServerLevel level(Structure s) {
-        return siteLevels[site(s.world.world)];
+        int k = site(s.world.world);
+        open(k);
+        return siteLevels[k];
     }
 
     ServerLevel levelOf(int plot) {
@@ -352,10 +392,10 @@ public final class Yard {
     }
 
     public void adopt(Structure s, Map<Long, org.bukkit.block.BlockState> snaps, int ox, int oy, int oz) {
-        ServerLevel level = level(s);
         if (mainWorld == null || s.plot > 0) {
             return;
         }
+        ServerLevel level = level(s);
         claim(s, allocate());
         wipe(s, false);
         for (int i = 0; i < s.n; i++) {
@@ -408,7 +448,6 @@ public final class Yard {
     }
 
     public boolean restore(Structure s, int i, Block target, BlockState rotated) {
-        ServerLevel level = level(s);
         if (s.plot <= 0 || mainWorld == null) {
             return false;
         }
@@ -424,10 +463,10 @@ public final class Yard {
     }
 
     public void release(Structure s) {
-        ServerLevel level = level(s);
         if (s.plot <= 0 || mainWorld == null) {
             return;
         }
+        ServerLevel level = level(s);
         if (owners.get(s.plot) != s) {
             return;
         }
@@ -455,13 +494,40 @@ public final class Yard {
                 }
             }
         }
+        forget(s);
+        used.clear(s.plot);
+        s.plot(-1);
+    }
+
+    public void park(Structure s) {
+        if (s.plot <= 0 || mainWorld == null || owners.get(s.plot) != s) {
+            return;
+        }
+        bridge.drop(s.plot, false);
+        relays.forget(s.plot);
+        LongOpenHashSet px = proxies.forget(s.plot);
+        if (px != null) {
+            for (long k : px) {
+                clearCell(level(s), BlockPos.of(k));
+            }
+        }
+        scanner.pending.remove(s.plot);
+        forget(s);
+        s.plot(-1);
+    }
+
+    public void reserve(int plot) {
+        if (plot > 0 && !owners.containsKey(plot)) {
+            used.set(plot);
+        }
+    }
+
+    private void forget(Structure s) {
         chunks.release(s.plot, world(s));
         owners.remove(s.plot);
-        used.clear(s.plot);
         dirty.remove(s.plot);
         tipped.remove(s.plot);
         ticking.remove(s.plot);
-        s.plot(-1);
     }
 
     void clearCell(ServerLevel level, BlockPos p) {
@@ -477,10 +543,10 @@ public final class Yard {
     }
 
     public void dropContents(Structure s, int i, double[] at) {
-        ServerLevel level = level(s);
         if (s.plot <= 0) {
             return;
         }
+        ServerLevel level = level(s);
         BlockPos p = pos(s, i);
         BlockEntity be = level.getBlockEntity(p);
         if (be instanceof Container c) {

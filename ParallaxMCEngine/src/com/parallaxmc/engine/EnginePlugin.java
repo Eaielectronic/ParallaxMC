@@ -185,6 +185,7 @@ public class EnginePlugin extends Host implements Listener {
             if (n > 0) {
                 getLogger().info(Lang.t("engine.engineplugin.structure_rechargee", n));
             }
+            getServer().getPluginManager().registerEvents(new WorldWatch(this), this);
             for (Runnable r : engine.registry.loaded) {
                 r.run();
             }

@@ -2,9 +2,9 @@ use crate::proto::{Reader, Writer};
 use crate::terrain;
 use crate::world::*;
 
-type Engine = crate::Engine<crate::Plain>;
+pub(crate) type Engine = crate::Engine<crate::Plain>;
 
-fn records(buf: &[u8]) -> Vec<(u8, Vec<u8>)> {
+pub(crate) fn records(buf: &[u8]) -> Vec<(u8, Vec<u8>)> {
     let mut out = Vec::new();
     let mut p = 0;
     while p + 3 <= buf.len() {
@@ -16,7 +16,7 @@ fn records(buf: &[u8]) -> Vec<(u8, Vec<u8>)> {
     out
 }
 
-fn material(w: &mut Writer, id: u16, density: f32) {
+pub(crate) fn material(w: &mut Writer, id: u16, density: f32) {
     w.u8(2);
     w.u16(id);
     w.f32(density);
@@ -87,7 +87,7 @@ fn vertex_commands(w: &mut Writer) {
     }
 }
 
-fn answer(e: &Engine, w: &mut Writer) {
+pub(crate) fn answer(e: &Engine, w: &mut Writer) {
     for (kind, data) in records(&e.out.buf) {
         if kind == OUT_SECTION_REQ {
             let mut rd = Reader::new(&data);
@@ -102,7 +102,7 @@ fn answer(e: &Engine, w: &mut Writer) {
     }
 }
 
-fn height(e: &Engine, id: i32) -> Option<f64> {
+pub(crate) fn height(e: &Engine, id: i32) -> Option<f64> {
     for (kind, data) in records(&e.out.buf) {
         if kind == OUT_BODY_POSE {
             let mut rd = Reader::new(&data);

@@ -126,8 +126,7 @@ public final class Glow {
             return;
         }
         ServerLevel wl = ((CraftWorld) w).getHandle();
-        for (Long2IntMap.Entry e : new ArrayList<>(had.long2IntEntrySet())) {
-            long k = e.getLongKey();
+        for (long k : had.keySet().toLongArray()) {
             if (!want.containsKey(k)) {
                 if (sw == null || Cells.solid(sw, k) == null) {
                     lift(wl, k);
@@ -185,6 +184,18 @@ public final class Glow {
         return n;
     }
 
+    public void forget(World w) {
+        Long2IntOpenHashMap had = placed.remove(w);
+        if (had != null) {
+            ServerLevel wl = ((CraftWorld) w).getHandle();
+            for (long k : had.keySet()) {
+                lift(wl, k);
+            }
+            changed = true;
+            persist();
+        }
+    }
+
     public void clearAll() {
         for (Map.Entry<World, Long2IntOpenHashMap> e : placed.entrySet()) {
             ServerLevel wl = ((CraftWorld) e.getKey()).getHandle();
@@ -222,33 +233,20 @@ public final class Glow {
     }
 
     public void recover() {
-        File f = file();
-        if (!f.exists()) {
-            return;
+        Leftovers.recover(file(), 4, Glow::orphan);
+    }
+
+    public void resume(World w) {
+        Leftovers.resume(file(), w, 4, Glow::orphan);
+    }
+
+    private static boolean orphan(ServerLevel wl, String[] p) {
+        BlockPos bp = new BlockPos(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
+        BlockState cur = wl.getBlockState(bp);
+        if (cur.is(Blocks.LIGHT)) {
+            wl.setBlock(bp, cur.getValue(BlockStateProperties.WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), FLAGS);
+            return true;
         }
-        try {
-            for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
-                String[] p = line.trim().split(" ");
-                if (p.length == 5) {
-                    World u = Bukkit.getWorld(p[0]);
-                    if (u == null || !u.getUID().toString().equals(p[1])) {
-                        continue;
-                    }
-                    p = new String[] {p[0], p[2], p[3], p[4]};
-                }
-                World w = p.length == 4 ? Bukkit.getWorld(p[0]) : null;
-                if (w == null) {
-                    continue;
-                }
-                ServerLevel wl = ((CraftWorld) w).getHandle();
-                BlockPos bp = new BlockPos(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
-                BlockState cur = wl.getBlockState(bp);
-                if (cur.is(Blocks.LIGHT)) {
-                    wl.setBlock(bp, cur.getValue(BlockStateProperties.WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(), FLAGS);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        f.delete();
+        return false;
     }
 }

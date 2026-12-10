@@ -68,34 +68,23 @@ public final class Bridge implements Listener {
     }
 
     public void recover() {
-        File f = file();
-        if (!f.exists()) {
-            return;
-        }
-        int n = 0;
-        try {
-            for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
-                String[] p = line.trim().split(" ");
-                if (p.length != 4) {
-                    continue;
-                }
-                World w = Bukkit.getWorld(p[0]);
-                if (w == null) {
-                    continue;
-                }
-                ServerLevel lv = ((CraftWorld) w).getHandle();
-                BlockPos bp = new BlockPos(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
-                if (lv.getBlockState(bp).is(Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE) || lv.getBlockState(bp).is(Blocks.TARGET)) {
-                    lv.setBlock(bp, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
-                    n++;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        f.delete();
+        int n = Leftovers.recover(file(), 4, this::orphan);
         if (n > 0) {
             plugin.getLogger().info(Lang.t("engine.bridge.chantier_relais_redstone_orphelin_retire", n));
         }
+    }
+
+    public void resume(World w) {
+        Leftovers.resume(file(), w, 4, this::orphan);
+    }
+
+    private boolean orphan(ServerLevel lv, String[] p) {
+        BlockPos bp = new BlockPos(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]));
+        if (lv.getBlockState(bp).is(Blocks.LIGHT_WEIGHTED_PRESSURE_PLATE) || lv.getBlockState(bp).is(Blocks.TARGET)) {
+            lv.setBlock(bp, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
+            return true;
+        }
+        return false;
     }
 
     private void persist() {

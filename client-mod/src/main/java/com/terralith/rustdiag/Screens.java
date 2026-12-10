@@ -62,6 +62,11 @@ public final class Screens {
             System.out.println("rustdiag SWAP");
             return true;
         }
+        if (s.equals("drop")) {
+            mc.player.connection.send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.DROP_ITEM, BlockPos.ZERO, Direction.DOWN));
+            System.out.println("rustdiag DROP");
+            return true;
+        }
         if (s.startsWith("cmd ")) {
             mc.player.connection.sendCommand(s.substring(4).trim());
             System.out.println("rustdiag CMD " + s.substring(4).trim());
