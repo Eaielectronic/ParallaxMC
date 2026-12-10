@@ -297,11 +297,10 @@ impl World {
 
     pub(super) fn pins_dynamic(&self, id: i32, pos: DVec3, step: DVec3, reach: f64) -> bool {
         let k = &self.bodies[&id];
-        for oid in self.order.iter() {
+        for (oid, o) in self.bodies.iter() {
             if *oid == id {
                 continue;
             }
-            let o = &self.bodies[oid];
             if !self.lanes[o.lane].bodies[o.handle].is_dynamic() {
                 continue;
             }
@@ -322,7 +321,7 @@ impl World {
                 continue;
             }
             let probes = Self::kinematic_probes(o);
-            let walls: Vec<(&Body, DVec3, Quat)> = self.order.iter().filter(|w| **w != id && **w != *oid).map(|w| &self.bodies[w]).filter(|w| !self.lanes[w.lane].bodies[w.handle].is_dynamic()).map(|w| {
+            let walls: Vec<(&Body, DVec3, Quat)> = self.bodies.iter().filter(|(w, _)| **w != id && **w != *oid).map(|(_, w)| w).filter(|w| !self.lanes[w.lane].bodies[w.handle].is_dynamic()).map(|w| {
                 let (p, q) = self.body_world_pose(w);
                 (w, p, q)
             }).filter(|(w, p, _)| p.distance(po) < (w.radius + o.radius) as f64 + reach).collect();

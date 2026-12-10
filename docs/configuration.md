@@ -67,7 +67,7 @@ The `near`, `mid` and `far` distances get multiplied by the graphics quality of 
 | `physics.buoyancy` | bool | `true` | Buoyancy for bodies in water. |
 | `physics.player-weight` | bool | `true` | Players standing on a structure add their weight to it. |
 | `physics.player-mass` | float | `80` | A player's mass in kilograms, used for that weight. |
-| `physics.water-drag` | float | `900` | Drag applied to bodies in water. |
+| `physics.water-drag` | float | `900` | Drag applied to bodies in water, per block under water. Vertical bobbing and spinning are also damped in proportion to the body's own mass, so floating objects settle whatever their size. |
 | `lod.fast-radius` | float | `48` | In blocks from the nearest player. Beyond it, a structure runs in the slow tier, which is integrated every 4 ticks. |
 | `lod.sim-radius` | float | `128` | In blocks from the nearest player. Beyond it, plus an 8 block margin, a structure is frozen. It isn't simulated and sends nothing until a player comes closer. |
 | `terrain.sections-per-tick` | int | `24` | Chunk sections read per tick to build the collision terrain around structures. |

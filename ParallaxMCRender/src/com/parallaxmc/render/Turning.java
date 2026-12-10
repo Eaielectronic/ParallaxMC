@@ -83,14 +83,19 @@ public final class Turning implements Listener {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onDrop(PlayerDropItemEvent ev) {
         Player p = ev.getPlayer();
-        if (!active(p, true)) {
-            return;
-        }
-        Pick.Hit h = interact.aim(p);
-        if (h == null) {
+        if (!active(p, true) || interact.aim(p) == null) {
             return;
         }
         ev.setCancelled(true);
+        Turn t = turn(p);
+        t.o = 0;
+        t.quarters = 0;
+        t.changed = Bukkit.getCurrentTick();
+        p.playSound(p.getLocation(), Sound.BLOCK_WOODEN_TRAPDOOR_CLOSE, 0.4f, 1.6f);
+        p.sendActionBar(Component.text(Lang.t("render.turning.rotation_remise_droite_tourner"), NamedTextColor.AQUA));
+    }
+
+    private void nextAxis(Player p, Pick.Hit h) {
         Turn t = turn(p);
         t.pick = (t.pick + 1) % AXES.length;
         t.changed = Bukkit.getCurrentTick();
@@ -124,15 +129,11 @@ public final class Turning implements Listener {
             return;
         }
         ev.setCancelled(true);
-        Turn t = turn(p);
         if (p.isSneaking()) {
-            t.o = 0;
-            t.quarters = 0;
-            t.changed = Bukkit.getCurrentTick();
-            p.playSound(p.getLocation(), Sound.BLOCK_WOODEN_TRAPDOOR_CLOSE, 0.4f, 1.6f);
-            p.sendActionBar(Component.text(Lang.t("render.turning.rotation_remise_droite_tourner"), NamedTextColor.AQUA));
+            nextAxis(p, h);
             return;
         }
+        Turn t = turn(p);
         Structure s = h.s;
         int up = Orient.upright(s.quat());
         Direction inBlock = t.pick == 0 ? Orient.apply(Orient.inv(up), Direction.getApproximateNearest((float) h.normal[0], (float) h.normal[1], (float) h.normal[2])) : fixed(t.pick);

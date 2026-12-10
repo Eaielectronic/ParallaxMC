@@ -1,5 +1,8 @@
 use super::*;
 
+const HEAVE_RATE: f32 = 8.0;
+const CUBE_SPIN: f32 = 1.0 / 6.0;
+
 impl World {
     pub(super) fn thermals(&mut self) {
         if self.wind.thermal <= 0.0 {
@@ -176,6 +179,8 @@ impl World {
             let pose = *rb.position();
             let com = b.proto.com;
             let weight = b.sample_weight;
+            let heave = (HEAVE_RATE * rb.mass() / b.samples.len().max(1) as f32).max(drag * weight);
+            let mut spin = Vec3::ZERO;
             forces.clear();
             let mut wet = 0usize;
             for (wid, f, p) in self.weights.iter() {
@@ -205,8 +210,10 @@ impl World {
                 if frac > 0.0 {
                     wet += 1;
                     let v = rb.velocity_at_point(wp);
-                    let f = Vec3::new(0.0, rho * g * frac * weight, 0.0) - v * (drag * frac * weight);
+                    let resist = Vec3::new(drag * weight, heave, drag * weight) * frac;
+                    let f = Vec3::new(0.0, rho * g * frac * weight, 0.0) - v * resist;
                     forces.push((f, wp));
+                    spin += Vec3::splat((resist.x + resist.y + resist.z) / 3.0 * CUBE_SPIN);
                 }
             }
             let rb = &mut self.lanes[lane].bodies[handle];
@@ -222,6 +229,10 @@ impl World {
             }
             for (f, p) in forces.iter() {
                 rb.add_force_at_point(*f, *p, false);
+            }
+            if spin != Vec3::ZERO {
+                let w = rb.angvel();
+                rb.add_torque(-w * spin, false);
             }
             if wet > 0 && do_buoy {
                 let frac = (wet as f32 / b.samples.len().max(1) as f32 * 4.0).min(1.0);

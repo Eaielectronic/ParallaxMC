@@ -88,6 +88,9 @@ With 400 chests in a tank and a player walking on top, the server stays at 20 TP
 
 - Moving objects look ahead along their path, up to 4 blocks per tick, so a fast fall doesn't skip a thin floor. A chest dropped from 40 blocks stays on a one-block floor. An object at rest pays nothing for this.
 - A velocity forced on an object, for example by the staff or the remote, is cut on the axes where it would push another object into the ground, a wall or a still structure. A large box dragged onto chests stops on them or slides over them, instead of pushing them through the floor. Kinematic structures already worked that way.
+- Objects floating in water settle and fall asleep within about 2 seconds. Water damps their bobbing in proportion to their mass, like the water friction on vanilla entities, and slows their spinning across their whole volume. Before, a lone floating block kept bobbing forever. With 1000 floating blocks, the physics took 150 ms per tick and the server dropped to about 5 ticks per second. Now they cost nothing once asleep.
+- Player collision boxes cover a fall correctly even when the client's moves arrive in bursts. A tick with no move from the client no longer counts as the player stopping in mid-air. Before, the boxes under a falling player were sent and removed every other tick, and a fall onto a floating block could go through it.
+- A teleport clears the fall guard's last support. Before, the guard could take a player teleported above a structure for someone who had fallen off their previous support, and moved them back there.
 - Blocks changed without an event, by `/fill`, `/setblock`, WorldEdit or another plugin, reach the physics within about 2 seconds. Sections near moving structures are checked every tick, so a floor built just under a falling object still catches it. Before, these changes were only seen when the section was reloaded.
 
 ## Per-player graphics quality

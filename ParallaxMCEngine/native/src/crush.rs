@@ -109,24 +109,6 @@ fn slab(e: &Engine, w: &mut Writer, at: i32) {
     }
 }
 
-fn chests(r: &mut Run) -> Vec<i32> {
-    let mut ids = Vec::new();
-    let mut w = Writer::default();
-    for x in 0..4 {
-        for z in 0..4 {
-            let id = 100 + x * 4 + z;
-            block(&mut w, id, 0, [x as f64 * 1.5 + 2.0, 0.0, z as f64 * 1.5 + 2.0], [1, 1, 1], WOOD);
-            ids.push(id);
-        }
-    }
-    let buf = w.buf;
-    r.tick(|n| n.buf.extend_from_slice(&buf), &ids);
-    for _ in 0..200 {
-        r.tick(|_| {}, &ids);
-    }
-    ids
-}
-
 fn crush(floor: bool, speed: f32, size: [i32; 3], kind: u8, down: f32) -> (Vec<(i32, f64)>, Vec<(i32, f64)>) {
     let mut r = Run::new();
     let base = if floor { 4.0 } else { 0.0 };
@@ -256,4 +238,24 @@ fn coffres_laches_sur_un_plancher_de_terrain_restent_dessus() {
     let fin: Vec<(i32, f64)> = ids.iter().map(|id| (*id, r.last[id])).collect();
     eprintln!("final {fin:?}");
     assert!(fin.iter().all(|(_, y)| *y > 4.2), "{fin:?}");
+}
+
+#[test]
+fn vitesse_imposee_apres_une_suppression_dans_le_meme_tick() {
+    let mut r = Run::new();
+    let mut w = Writer::default();
+    block(&mut w, 1, 0, [0.0, 2.0, 0.0], [1, 1, 1], WOOD);
+    block(&mut w, 2, 0, [1.5, 2.0, 0.0], [1, 1, 1], WOOD);
+    let buf = w.buf;
+    r.tick(|n| n.buf.extend_from_slice(&buf), &[1, 2]);
+    for _ in 0..5 {
+        r.tick(|_| {}, &[1, 2]);
+    }
+    r.tick(|n| {
+        n.u8(4);
+        n.i32(1);
+        velocity(n, 2, [3.0, 0.0, 0.0]);
+    }, &[2]);
+    r.tick(|_| {}, &[2]);
+    assert!(r.last.contains_key(&2));
 }

@@ -118,14 +118,16 @@ impl Vertex {
             blocked: 0,
             stale: 0,
             vel_hist: std::collections::VecDeque::new(),
+            unheard: 0,
             drift: 0.0,
             hold: None,
             hold_v: DVec3::ZERO,
         });
         let v = pos - p.pos;
-        let teleported = DVec3::new(v.x, 0.0, v.z).length() > TELEPORT_JUMP || v.y.abs() > TELEPORT_JUMP;
+        let teleported = flags & PF_ARRIVE != 0 || DVec3::new(v.x, 0.0, v.z).length() > TELEPORT_JUMP || v.y.abs() > TELEPORT_JUMP;
         p.vel = if teleported { DVec3::ZERO } else { v };
         if teleported {
+            p.guard = crate::lego::guard::Guard::default();
             p.arrive = ((ARRIVE_SPARE + p.lag / 2) as u32).min(ARRIVE_MAX);
         }
         let platform_moving = p.carrier != -1 && p.trail.back().is_some_and(|d| d.length_squared() > 1e-6);
@@ -143,10 +145,13 @@ impl Vertex {
         if blend.length_squared() < 1e-8 {
             blend = DVec3::ZERO;
         }
-        p.vel_s = DVec3::new(blend.x, p.vel.y, blend.z);
+        let heard = teleported || on_ground || v.length_squared() > 0.0;
+        let vy = if heard { v.y / (p.unheard + 1) as f64 } else { p.vel_s.y };
+        p.unheard = if heard { 0 } else { (p.unheard + 1).min(UNHEARD_MAX) };
+        p.vel_s = DVec3::new(blend.x, if teleported { 0.0 } else { vy }, blend.z);
         p.pos = pos;
         p.on_ground = on_ground;
-        p.flags = flags & !PF_RESET;
+        p.flags = flags & !(PF_RESET | PF_ARRIVE);
         if flags & PF_RESET != 0 {
             p.boxes.resend();
             p.box_cache = None;

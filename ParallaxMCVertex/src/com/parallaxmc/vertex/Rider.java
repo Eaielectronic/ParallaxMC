@@ -24,6 +24,7 @@ public final class Rider implements Session.Part {
     public float[] gotSize;
     public VecDeltaCodec[] slotCodec = new VecDeltaCodec[0];
     public boolean resetBoxes;
+    public boolean arrived;
     public boolean carrying;
     public int carrier = -1;
     public double prevDx;

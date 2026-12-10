@@ -7,6 +7,7 @@ pub const PF_NO_CARRY: u8 = 1;
 pub const PF_SNEAK: u8 = 2;
 pub const PF_RESET: u8 = 4;
 pub const PF_SEATED: u8 = 8;
+pub const PF_ARRIVE: u8 = 16;
 pub const KEY_FORWARD: u8 = 1;
 pub const KEY_BACK: u8 = 2;
 pub const KEY_LEFT: u8 = 4;
@@ -66,6 +67,7 @@ pub struct Player {
     pub blocked: u32,
     pub stale: usize,
     pub vel_hist: std::collections::VecDeque<DVec3>,
+    pub unheard: u32,
     pub drift: f64,
     pub hold: Option<(i32, Vec3)>,
     pub hold_v: DVec3,
@@ -115,6 +117,7 @@ pub(crate) const DROP_MAX: f64 = 0.1;
 pub(crate) const KEYS_MOVE: u8 = KEY_FORWARD | KEY_BACK | KEY_LEFT | KEY_RIGHT;
 pub(crate) const ARRIVE_SPARE: usize = 6;
 pub(crate) const TELEPORT_JUMP: f64 = 6.0;
+pub(crate) const UNHEARD_MAX: u32 = 4;
 pub(crate) const PUSH_AHEAD: f64 = 0.6;
 pub(crate) const PAD_FALL: f64 = -0.25;
 pub(crate) const ARRIVE_MAX: u32 = 20;

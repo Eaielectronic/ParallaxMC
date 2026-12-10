@@ -16,3 +16,5 @@ mod crush;
 
 pub use layer::{Layer, Plain};
 pub use world::{Engine, World};
+#[cfg(test)]
+mod flotte;

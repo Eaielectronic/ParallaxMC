@@ -365,11 +365,11 @@ Minecarts on the rails of a structure stay on it when you place or break blocks 
 - Right-click a vehicle: drive it, or sit as a passenger if there's already a pilot.
 - Right-click the burner with an empty hand: sets its power.
 - Right-click with a block in hand: places the block on the structure. Use Shift to place it while aiming at a seat.
-- In build mode, with a block in hand, aiming at a structure: `F` turns the block a quarter turn, `Q` changes the axis of the turn, and Shift + `F` puts the block back straight. See [Turning a block before placing it](#turning-a-block-before-placing-it).
+- In build mode, with a block in hand, aiming at a structure: `F` turns the block a quarter turn, Shift + `F` changes the axis of the turn, and the drop key (`Q` on QWERTY, `A` on AZERTY) puts the block back straight. See [Turning a block before placing it](#turning-a-block-before-placing-it).
 
 ### Turning a block before placing it
 
-`Q` cycles through four axes: the targeted face (the default), then X, Y and Z. X, Y and Z are the axes of the structure, with Y the one closest to straight up. Each press of `F` turns the block in your hand a quarter turn around the chosen axis. The placement preview shows the axis for a second, in light blue for the targeted face, red for X, green for Y and blue for Z. While you aim at a structure in build mode with a block in hand, `Q` doesn't drop the item. The rotation is kept until you change the item in your hand.
+Shift + `F` cycles through four axes: the targeted face (the default), then X, Y and Z. X, Y and Z are the axes of the structure, with Y the one closest to straight up. Each press of `F` turns the block in your hand a quarter turn around the chosen axis. The block is first oriented the way vanilla would place it (facing you, along the face you click), then turned, so the turn always shows: a furnace or stairs turn around the vertical axis too, and a log can be laid on its side. The placement preview shows the axis for a second, in light blue for the targeted face, red for X, green for Y and blue for Z. While you aim at a structure in build mode with a block in hand, the drop key doesn't drop the item: it puts the block back straight. The rotation is kept until you change the item in your hand.
 
 Blocks that need support, like redstone dust, torches and rails, ignore the rotation when it would leave them without support. They're placed the way vanilla places them.
 

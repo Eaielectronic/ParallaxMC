@@ -4,6 +4,7 @@ import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.Orient;
 import com.parallaxmc.engine.Structure;
+import com.parallaxmc.engine.nms.TurnedPlace;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.util.BitSet;
 import java.util.HashMap;
@@ -254,7 +255,17 @@ public final class Placement {
         return b instanceof FaceAttachedHorizontalDirectionalBlock || b instanceof LadderBlock || b instanceof TripWireHookBlock;
     }
 
-    record Frame(int o, BlockPos at, Vec3 hit, Direction face, float yaw, float pitch, double[] feet) {
+    record Frame(int o, BlockPos at, Vec3 hit, Direction face, float yaw, float pitch, double[] feet, Direction viewFace, Vec3 viewHit) {
+        boolean turned() {
+            return viewFace != null;
+        }
+
+        BlockPlaceContext context(ServerLevel level, ServerPlayer sp, net.minecraft.world.item.ItemStack item) {
+            if (turned()) {
+                return new TurnedPlace(level, sp, item, at, face, hit, viewFace, viewHit);
+            }
+            return new BlockPlaceContext(level, sp, InteractionHand.MAIN_HAND, item, new BlockHitResult(hit, face, at, false));
+        }
     }
 
     Frame frame(Player p, Structure s, int idx, double[] hitWorld, float[] normal, boolean placing, int forced) {
@@ -281,15 +292,25 @@ public final class Placement {
         double[] lp = new double[3];
         s.localGridOfWorld(hitWorld[0], hitWorld[1], hitWorld[2], lp);
         double[] hp = Plots.plotPoint(s.plot, o, lp[0], lp[1], lp[2]);
-        Direction face = Direction.getApproximateNearest(normal[0], normal[1], normal[2]);
-        face = Orient.apply(inv, face);
-        Quaternionf full = new Quaternionf(s.qx, s.qy, s.qz, s.qw).mul(Orient.Q[o]).conjugate();
+        Direction local = Direction.getApproximateNearest(normal[0], normal[1], normal[2]);
+        Direction face = Orient.apply(inv, local);
+        boolean turned = placing && forced < 0 && o == up && o != Orient.upright(s.quat());
+        int view = turned ? Orient.upright(s.quat()) : o;
+        Direction viewFace = null;
+        Vec3 viewHit = null;
+        if (turned) {
+            viewFace = Orient.apply(Orient.inv(view), local);
+            double[] vp = Plots.plotPoint(s.plot, view, lp[0], lp[1], lp[2]);
+            BlockPos vc = Plots.cell(s.plot, view, s.vx[idx], s.vy[idx], s.vz[idx]);
+            viewHit = new Vec3(at.getX() + vp[0] - vc.getX(), at.getY() + vp[1] - vc.getY(), at.getZ() + vp[2] - vc.getZ());
+        }
+        Quaternionf full = new Quaternionf(s.qx, s.qy, s.qz, s.qw).mul(Orient.Q[view]).conjugate();
         Vector3f look = full.transform(new Vector3f((float) p.getLocation().getDirection().getX(), (float) p.getLocation().getDirection().getY(), (float) p.getLocation().getDirection().getZ()));
         float yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z));
         float pitch = (float) Math.toDegrees(-Math.asin(Math.max(-1f, Math.min(1f, look.y))));
         double[] lf = new double[3];
         s.localGridOfWorld(p.getLocation().getX(), p.getLocation().getY(), p.getLocation().getZ(), lf);
-        return new Frame(o, at, new Vec3(hp[0], hp[1], hp[2]), face, yaw, pitch, Plots.plotPoint(s.plot, o, lf[0], lf[1], lf[2]));
+        return new Frame(o, at, new Vec3(hp[0], hp[1], hp[2]), face, yaw, pitch, Plots.plotPoint(s.plot, o, lf[0], lf[1], lf[2]), viewFace, viewHit);
     }
 
     public BlockState second;
@@ -321,7 +342,7 @@ public final class Placement {
         try {
             sp.setYRot(f.yaw());
             sp.setXRot(f.pitch());
-            BlockPlaceContext ctx = new BlockPlaceContext(level, sp, InteractionHand.MAIN_HAND, CraftItemStack.asNMSCopy(held), new BlockHitResult(f.hit(), f.face(), f.at(), false));
+            BlockPlaceContext ctx = f.context(level, sp, CraftItemStack.asNMSCopy(held));
             if (!ctx.canPlace()) {
                 return null;
             }
@@ -428,7 +449,7 @@ public final class Placement {
             sp.setYHeadRot(yaw);
             sp.setLevel(level);
             sp.gameMode.setLevel(level);
-            res = Uses.use(sp, level, at, hit);
+            res = fr.turned() && sp.getMainHandItem().getItem() instanceof BlockItem tb ? tb.place(fr.context(level, sp, sp.getMainHandItem())) : Uses.use(sp, level, at, hit);
             if (res == null) {
                 res = sp.gameMode.useItemOn(sp, level, sp.getMainHandItem(), InteractionHand.MAIN_HAND, new BlockHitResult(hit, face, at, false));
             }

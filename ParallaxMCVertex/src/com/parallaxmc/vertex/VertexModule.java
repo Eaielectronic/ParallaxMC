@@ -67,6 +67,7 @@ public final class VertexModule implements VertexHooks {
         Bukkit.getPluginManager().registerEvent(PlayerTeleportEvent.class, l, EventPriority.MONITOR, (li, ev) -> {
             if (ev instanceof PlayerTeleportEvent t && !t.isCancelled()) {
                 m.seats.stand(t.getPlayer(), false);
+                m.rider(t.getPlayer()).arrived = true;
                 m.arrival(t.getPlayer(), t.getTo());
             }
         }, owner, true);
@@ -230,6 +231,10 @@ public final class VertexModule implements VertexHooks {
             DiagLog.line("RB tick=%d p=%s raison=envoye-au-moteur", Bukkit.getCurrentTick(), p.getName());
             flags |= 4;
             r.resetBoxes = false;
+        }
+        if (r != null && r.arrived) {
+            flags |= 16;
+            r.arrived = false;
         }
         if (seats.seated(p.getUniqueId()) || bunks.sleeping(p.getUniqueId())) {
             flags |= 9;
