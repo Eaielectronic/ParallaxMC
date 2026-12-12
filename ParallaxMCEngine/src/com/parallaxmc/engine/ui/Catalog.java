@@ -223,6 +223,7 @@ public final class Catalog implements Listener {
                 out.add(action(Material.SHEARS, "unlink", "parallax unlink"));
                 out.add(action(Material.SADDLE, "pilot", "parallax pilot"));
                 out.add(action(Material.SPYGLASS, "info", "parallax info"));
+                out.add(action(Material.ANVIL, "heavy", "parallax lourd"));
                 out.add(action(Material.TNT, "remove", "parallax remove"));
             }
             default -> {

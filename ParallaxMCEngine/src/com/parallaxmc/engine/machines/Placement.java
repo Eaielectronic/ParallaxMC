@@ -26,6 +26,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.LadderBlock;
@@ -282,6 +283,7 @@ public final class Placement {
             o = Orient.upright(s.quat());
         }
         if (o != oc) {
+            yard.proxies.sweep(s, o);
             yard.proxies.around(s, o, s.vx[idx], s.vy[idx], s.vz[idx], 2);
             if (!placing && igniting(p, s.states[idx])) {
                 yard.proxies.frame(s, o, s.vx[idx], s.vy[idx], s.vz[idx]);
@@ -520,6 +522,40 @@ public final class Placement {
         }
         yard.dirty.add(s.plot);
         return res.consumesAction() || sp.containerMenu != sp.inventoryMenu;
+    }
+
+    public boolean ground(Player p, Structure s, double[] hitWorld, float[] normal, boolean apply) {
+        if (yard.busy || !clinging(s, p)) {
+            return false;
+        }
+        ServerPlayer sp = ((CraftPlayer) p).getHandle();
+        ServerLevel level = s.world.level;
+        if (sp.level() != level) {
+            return false;
+        }
+        Vector3f n = s.quat().transform(new Vector3f(normal[0], normal[1], normal[2]));
+        BlockPos cell = BlockPos.containing(hitWorld[0] + n.x * 0.5, hitWorld[1] + n.y * 0.5, hitWorld[2] + n.z * 0.5);
+        if (yard.plugin.engine.cells.phantom(s.world.world, cell.asLong()) || !level.getBlockState(cell).canBeReplaced()) {
+            return false;
+        }
+        BlockHitResult hit = new BlockHitResult(new Vec3(hitWorld[0], hitWorld[1], hitWorld[2]), Direction.getApproximateNearest(n.x, n.y, n.z), cell, false);
+        net.minecraft.world.item.ItemStack held = sp.getMainHandItem();
+        if (!apply) {
+            BlockPlaceContext ctx = new BlockPlaceContext(level, sp, InteractionHand.MAIN_HAND, held, hit);
+            BlockState st = ctx.canPlace() && held.getItem() instanceof BlockItem bi ? bi.getBlock().getStateForPlacement(ctx) : null;
+            return st != null && st.canSurvive(level, ctx.getClickedPos());
+        }
+        int count = held.getCount();
+        yard.busy = true;
+        try {
+            InteractionResult res = held.useOn(new UseOnContext(sp, InteractionHand.MAIN_HAND, hit));
+            if (sp.isCreative()) {
+                held.setCount(count);
+            }
+            return res.consumesAction();
+        } finally {
+            yard.busy = false;
+        }
     }
 
     public boolean teleportEgg(Structure s, int idx) {

@@ -247,7 +247,7 @@ public final class Editor {
             if (predicted == null) {
                 ghostOrient = Orient.mul(Orient.upright(s.quat()), Turning.rotation(p));
             }
-            boolean free = predicted != null || (!BlockRules.shaped(hand.getType()) && s.cells().get(Structure.key(gx, gy, gz)) < 0);
+            boolean free = predicted != null || (!BlockRules.shaped(hand.getType()) && s.cells().get(Structure.key(gx, gy, gz)) < 0) || plugin.engine.yard != null && plugin.engine.yard.placement.ground(p, s, h.world, new float[] {(float) h.normal[0], (float) h.normal[1], (float) h.normal[2]}, false);
             state = predicted != null ? predicted : BlockRules.placed(hand.getType()).defaultBlockState();
             color = free ? GREEN : RED;
             if (second == null && BlockShapes.ghost(state)) {

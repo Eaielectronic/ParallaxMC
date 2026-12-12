@@ -58,6 +58,7 @@ How to read the tables:
 | `clear` | player or console | | Deletes every structure in every world. No confirmation. |
 | `list` | player or console | | Lists the structures with their id, name, world, block count, mass and state. |
 | `info` | player | `[id]` | Shows the position, velocity, mass, radius, state, viewers and number of parts of a structure. |
+| `heavy` (`lourd`, `gravite`) | player | `[factor] [id]` | Changes the gravity of the structure you look at. Without a factor it goes ×1, ×2, ×4, ×8 and back to ×1. A factor from 0 to 16 sets it directly. A heavier structure settles faster and is saved with it. |
 | `push` | player | `[force]` | Pushes the nearest structure within 32 blocks in the direction you look. The default force is 6, multiplied by the mass. |
 | `rotation` | player or console | see below | Rotates a structure. |
 | `anim` | player | see below | Starts or stops a continuous spin, makes a structure rock like a balloon (`swell`), or tilts a structure once. |

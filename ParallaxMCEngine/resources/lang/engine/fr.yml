@@ -678,3 +678,7 @@ engine.yard.generateur_etranger: "le monde chantier {0} a été chargé par un a
 engine.worlds.structures_rangees: "monde {0} déchargé : {1} structure(s) mise(s) de côté, elles reviendront à son rechargement"
 engine.worlds.structures_revenues: "monde {0} chargé : {1} structure(s) restaurée(s)"
 engine.worlds.chantier_garde: "déchargement du chantier {0} refusé : des structures y ont encore leurs blocs"
+menu.action.heavy.name: "Alourdir la structure"
+menu.action.heavy.lore: "Gravité de la structure visée : ×1, ×2, ×4, ×8 à chaque clic."
+engine.commands.lourd: "&e#%d %s &7gravité ×%.1f"
+engine.commands.lourd_usage: "&c/re lourd [facteur de 0 à 16]"

@@ -298,7 +298,7 @@ The home page has these entries:
 - Functional blocks: the functional blocks above, as items.
 - Display models: built-in and custom models, and the model tools.
 - Vehicles and demos: every `spawn` shape and the showcase vehicles. Click one to spawn it in front of you.
-- Tools and actions: the guide, the selection wand, build mode (the pickaxe, which shows or hides the placement cursor and the markers), super glue, the assembly modes, disassembly, the link tools, remove links, sit or drive, structure info, and delete.
+- Tools and actions: the guide, the selection wand, build mode (the pickaxe, which shows or hides the placement cursor and the markers), super glue, the assembly modes, disassembly, the link tools, remove links, sit or drive, structure info, make heavier (gravity ×1, ×2, ×4, ×8), and delete.
 - Graphics: your graphics quality (see below).
 - Guide: a short guide to building.
 - Menu key: cycles the menu key.
@@ -371,7 +371,7 @@ Minecarts on the rails of a structure stay on it when you place or break blocks 
 
 Shift + `F` cycles through four axes: the targeted face (the default), then X, Y and Z. X, Y and Z are the axes of the structure, with Y the one closest to straight up. Each press of `F` turns the block in your hand a quarter turn around the chosen axis. The block is first oriented the way vanilla would place it (facing you, along the face you click), then turned, so the turn always shows: a furnace or stairs turn around the vertical axis too, and a log can be laid on its side. The placement preview shows the axis for a second, in light blue for the targeted face, red for X, green for Y and blue for Z. While you aim at a structure in build mode with a block in hand, the drop key doesn't drop the item: it puts the block back straight. The rotation is kept until you change the item in your hand.
 
-Blocks that need support, like redstone dust, torches and rails, ignore the rotation when it would leave them without support. They're placed the way vanilla places them.
+Blocks that need support, like redstone dust, torches and rails, ignore the rotation when it would leave them without support. They're placed the way vanilla places them. When you click the side of a structure with one of them and the structure can't hold it, it goes on the ground next to the structure, like clicking the side of a normal block.
 
 ### Aiming at blocks on a structure
 

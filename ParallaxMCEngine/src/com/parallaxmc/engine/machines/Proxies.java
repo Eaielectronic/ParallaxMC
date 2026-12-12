@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,38 @@ final class Proxies {
     boolean at(Structure s, BlockPos p) {
         LongOpenHashSet set = byPlot.get(s.plot);
         return set != null && set.contains(p.asLong());
+    }
+
+    final Map<Integer, BitSet> swept = new HashMap<>();
+
+    void sweep(Structure s, int o) {
+        if (o == 0) {
+            return;
+        }
+        BitSet done = swept.computeIfAbsent(s.plot, k -> new BitSet());
+        if (done.get(o)) {
+            return;
+        }
+        done.set(o);
+        for (int i = 0; i < s.n; i++) {
+            if (s.o(i) == o) {
+                return;
+            }
+        }
+        ServerLevel level = yard.level(s);
+        int[] box = Plots.box(s.plot, o, s.bounds(2));
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = box[0]; x <= box[3]; x++) {
+            for (int y = box[1]; y <= box[4]; y++) {
+                for (int z = box[2]; z <= box[5]; z++) {
+                    yard.clearCell(level, m.set(x, y, z));
+                }
+            }
+        }
+        LongOpenHashSet set = byPlot.get(s.plot);
+        if (set != null) {
+            set.removeIf(k -> Plots.region(BlockPos.getZ(k)) == o);
+        }
     }
 
     void around(Structure s, int o, int cx, int cy, int cz, int r) {
@@ -116,6 +149,7 @@ final class Proxies {
     }
 
     LongOpenHashSet forget(int plot) {
+        swept.remove(plot);
         return byPlot.remove(plot);
     }
 

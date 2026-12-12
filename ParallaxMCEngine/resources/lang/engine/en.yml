@@ -678,3 +678,7 @@ engine.yard.generateur_etranger: "the yard world {0} was loaded by another plugi
 engine.worlds.structures_rangees: "world {0} unloaded: {1} structure(s) put aside, they come back when it loads again"
 engine.worlds.structures_revenues: "world {0} loaded: {1} structure(s) restored"
 engine.worlds.chantier_garde: "unloading the yard {0} refused: structures still keep their blocks there"
+menu.action.heavy.name: "Make structure heavier"
+menu.action.heavy.lore: "Gravity of the structure you look at: ×1, ×2, ×4, ×8 on each click."
+engine.commands.lourd: "&e#%d %s &7gravity ×%.1f"
+engine.commands.lourd_usage: "&c/re heavy [factor from 0 to 16]"

@@ -168,7 +168,8 @@ public final class Interact implements Listener {
                 if (cooldown(lastRight, p, 180)) {
                     return true;
                 }
-                if (yard.placement.use(p, hy.s, hy.voxel, hy.world, new float[] {(float) hy.normal[0], (float) hy.normal[1], (float) hy.normal[2]})) {
+                float[] hn = {(float) hy.normal[0], (float) hy.normal[1], (float) hy.normal[2]};
+                if (yard.placement.use(p, hy.s, hy.voxel, hy.world, hn) || builds(p) && yard.placement.ground(p, hy.s, hy.world, hn, true)) {
                     p.swingMainHand();
                     return true;
                 }
@@ -228,6 +229,10 @@ public final class Interact implements Listener {
         if (e().yard.placement.use(p, s, ht.voxel(), ht.at(), n)) {
             p.swingMainHand();
         }
+    }
+
+    private static boolean builds(Player p) {
+        return Perms.build(p) && p.getGameMode() != GameMode.ADVENTURE;
     }
 
     private static Pick.Hit assist(Pick.Hit h, Player p) {
@@ -386,7 +391,8 @@ public final class Interact implements Listener {
                         Vector3f n = solid.quat().conjugate().transform(new Vector3f(ev.getBlockFace().getModX(), ev.getBlockFace().getModY(), ev.getBlockFace().getModZ()));
                         Location ip = ev.getInteractionPoint();
                         double[] hw = ip != null ? new double[] {ip.getX(), ip.getY(), ip.getZ()} : new double[] {b.getX() + 0.5 + ev.getBlockFace().getModX() * 0.5, b.getY() + 0.5 + ev.getBlockFace().getModY() * 0.5, b.getZ() + 0.5 + ev.getBlockFace().getModZ() * 0.5};
-                        if (e().yard.placement.use(p, solid, vi, hw, new float[] {Math.round(n.x), Math.round(n.y), Math.round(n.z)})) {
+                        float[] sn = {Math.round(n.x), Math.round(n.y), Math.round(n.z)};
+                        if (e().yard.placement.use(p, solid, vi, hw, sn) || builds(p) && e().yard.placement.ground(p, solid, hw, sn, true)) {
                             p.swingMainHand();
                         }
                     }

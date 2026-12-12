@@ -428,6 +428,25 @@ public final class Commands implements TabExecutor {
                 (sub.equals("pos1") ? plugin.pos1 : plugin.pos2).put(p.getUniqueId(), at);
                 sender.sendMessage(ChatColor.AQUA + (sub.equals("pos1") ? Lang.t("engine.commands.coin") : Lang.t("engine.commands.coin_2")) + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ());
             }
+            case "lourd", "heavy", "gravite" -> {
+                if (p == null) return needPlayer(sender);
+                Structure s = target(p, args, 2);
+                if (s == null) return true;
+                float g = s.gravityScale;
+                float next = g < 2f ? 2f : g < 4f ? 4f : g < 8f ? 8f : 1f;
+                if (args.length > 1) {
+                    try {
+                        next = Math.max(0f, Math.min(16f, Float.parseFloat(args[1])));
+                    } catch (NumberFormatException ex) {
+                        sender.sendMessage(Lang.t("engine.commands.lourd_usage"));
+                        return true;
+                    }
+                }
+                s.gravityScale = next;
+                s.world.cmd().body(Cmd.BODY_GRAVITY, s.id).f32(next);
+                sender.sendMessage(Lang.f("engine.commands.lourd", s.id, s.name, next));
+                return true;
+            }
             case "info" -> {
                 if (p == null) return needPlayer(sender);
                 Structure s = target(p, args, 1);
@@ -632,7 +651,7 @@ public final class Commands implements TabExecutor {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            List<String> names = new ArrayList<>(List.of("menu", "lang", "key", "parts", "guide", "pos1", "pos2", "spawn", "wand", "staff", "cleanup", "assemble", "disassemble", "remove", "clear", "list", "push", "remote", "rotation", "link", "unlink", "model", "glue", "yard", "anim", "info", "lab", "flag", "stats", "tune", "selftest", "save"));
+            List<String> names = new ArrayList<>(List.of("menu", "lang", "key", "parts", "guide", "pos1", "pos2", "spawn", "wand", "staff", "cleanup", "assemble", "disassemble", "remove", "clear", "list", "push", "remote", "rotation", "link", "unlink", "model", "glue", "yard", "anim", "info", "lourd", "lab", "flag", "stats", "tune", "selftest", "save"));
             names.addAll(e().registry.names());
             for (String s : names) {
                 if (s.startsWith(args[0].toLowerCase(Locale.ROOT)) && Perms.command(sender, s)) out.add(s);
