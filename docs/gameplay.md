@@ -371,7 +371,7 @@ Minecarts on the rails of a structure stay on it when you place or break blocks 
 
 Shift + `F` cycles through four axes: the targeted face (the default), then X, Y and Z. X, Y and Z are the axes of the structure, with Y the one closest to straight up. Each press of `F` turns the block in your hand a quarter turn around the chosen axis. The block is first oriented the way vanilla would place it (facing you, along the face you click), then turned, so the turn always shows: a furnace or stairs turn around the vertical axis too, and a log can be laid on its side. The placement preview shows the axis for a second, in light blue for the targeted face, red for X, green for Y and blue for Z. While you aim at a structure in build mode with a block in hand, the drop key doesn't drop the item: it puts the block back straight. The rotation is kept until you change the item in your hand.
 
-Blocks that need support, like redstone dust, torches and rails, ignore the rotation when it would leave them without support. They're placed the way vanilla places them. When you click the side of a structure with one of them and the structure can't hold it, it goes on the ground next to the structure, like clicking the side of a normal block.
+Blocks that need support, like redstone dust, torches and rails, stick to the face you click when you've rotated them with F, so you can put redstone on the wall of a moving structure. Without rotation they're placed the way vanilla places them. When you click the side of a structure without rotation and the structure can't hold the block, it goes on the ground next to the structure, like clicking the side of a normal block.
 
 ### Aiming at blocks on a structure
 

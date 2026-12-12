@@ -222,10 +222,10 @@ public final class Placement {
         });
     }
 
-    static int cling(Structure s, int oc, float[] normal) {
+    static int cling(Structure s, int oc, float[] normal, boolean stick) {
         Direction local = Direction.getApproximateNearest(normal[0], normal[1], normal[2]);
         Vector3f world = s.quat().transform(new Vector3f(local.getStepX(), local.getStepY(), local.getStepZ()));
-        if (world.y < 0.5f) {
+        if (!stick && world.y < 0.5f) {
             return Orient.upright(s.quat());
         }
         int best = oc;
@@ -276,7 +276,7 @@ public final class Placement {
         if (forced >= 0) {
             o = forced;
         } else if (placing && (p.isSneaking() || !BlockRules.usable(s.states[idx])) && clinging(s, p)) {
-            o = yard.plugin.engine.render.turn(p) != 0 && restsOn(p, up, normal) ? up : cling(s, oc, normal);
+            o = yard.plugin.engine.render.turn(p) == 0 ? cling(s, oc, normal, false) : restsOn(p, up, normal) ? up : cling(s, up, normal, true);
         } else if (up != oc && placing && (p.isSneaking() || !BlockRules.usable(s.states[idx])) && !(yard.plugin.engine.render.turn(p) == 0 && CraftItemStack.asNMSCopy(p.getInventory().getItemInMainHand()).getItem() instanceof BlockItem bi && BlockRules.isotropic(bi.getBlock().defaultBlockState()))) {
             o = up;
         } else if (!placing && igniting(p, s.states[idx]) && !portalIn(s, oc, idx, normal)) {
@@ -525,7 +525,7 @@ public final class Placement {
     }
 
     public boolean ground(Player p, Structure s, double[] hitWorld, float[] normal, boolean apply) {
-        if (yard.busy || !clinging(s, p)) {
+        if (yard.busy || yard.plugin.engine.render.turn(p) != 0 || !clinging(s, p)) {
             return false;
         }
         ServerPlayer sp = ((CraftPlayer) p).getHandle();
