@@ -2,6 +2,7 @@ package com.parallaxmc.engine;
 
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.parallaxmc.api.ParallaxMC;
+import com.parallaxmc.engine.nms.MobPaths;
 import com.parallaxmc.engine.api.Api;
 import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.machines.Catalysts;
@@ -168,6 +169,7 @@ public class EnginePlugin extends Host implements Listener {
             gl.recover();
             engine.glow = gl;
             engine.support = new Support(this);
+            MobPaths.install(engine.support.footprint::occupied);
             try {
                 Yard y = new Yard(this);
                 y.start();

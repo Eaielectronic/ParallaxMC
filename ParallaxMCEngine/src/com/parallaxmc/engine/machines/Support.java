@@ -3,6 +3,7 @@ package com.parallaxmc.engine.machines;
 import com.parallaxmc.engine.BlockShapes;
 import com.parallaxmc.engine.Host;
 import com.parallaxmc.engine.Structure;
+import com.parallaxmc.engine.nms.MobPaths;
 import com.parallaxmc.engine.physics.Cmd;
 import com.parallaxmc.engine.physics.Collision;
 import com.parallaxmc.engine.physics.SimWorld;
@@ -53,7 +54,10 @@ public final class Support {
     private static final double STEP = 0.6;
     private static final double JUMP = 0.42;
     private static final double PLAYER_VOLUME = 0.6 * 0.6 * 1.8;
+    private static final double ADOPT = 12.0;
+    private static final double RESOLVE = 0.5;
     public static boolean enabled = true;
+    public final Footprint footprint = new Footprint();
     public int carried;
     private Set<UUID> loaded = new HashSet<>();
     private final Grid<Entity> entities = new Grid<>();
@@ -81,6 +85,7 @@ public final class Support {
         if (!enabled) {
             return;
         }
+        footprint.rebuild(worlds, yard);
         Set<UUID> was = loaded;
         loaded = loading;
         loading = was;
@@ -112,11 +117,6 @@ public final class Support {
                 if (!near) {
                     continue;
                 }
-                Quaternionf q = new Quaternionf(s.qx, s.qy, s.qz, s.qw);
-                Vector3f up = q.transform(new Vector3f(0, 1, 0));
-                if (up.y < 0.7f) {
-                    continue;
-                }
                 if (!indexed) {
                     indexed = true;
                     entities.clear();
@@ -128,6 +128,17 @@ public final class Support {
                     }
                 }
                 if (entities.isEmpty()) {
+                    continue;
+                }
+                double reach = s.radius + ADOPT;
+                entities.near(s.px, s.py, s.pz, reach, e -> {
+                    if (walker(e)) {
+                        MobPaths.adopt(e);
+                    }
+                });
+                Quaternionf q = new Quaternionf(s.qx, s.qy, s.qz, s.qw);
+                Vector3f up = q.transform(new Vector3f(0, 1, 0));
+                if (up.y < 0.7f) {
                     continue;
                 }
                 double r = s.radius + 2.5;
@@ -159,6 +170,9 @@ public final class Support {
         net.minecraft.world.entity.Entity h = ((CraftEntity) e).getHandle();
         Vec3 dv = h.getDeltaMovement();
         boolean mob = walker(e);
+        if (mob && resolve(s, cells, h, dv)) {
+            return;
+        }
         if (mob && dv.y > 0.1) {
             return;
         }
@@ -243,6 +257,53 @@ public final class Support {
             }
         }
         return Double.isNaN(best) ? best : y + best;
+    }
+
+    private boolean resolve(Structure s, Long2IntOpenHashMap cells, net.minecraft.world.entity.Entity h, Vec3 dv) {
+        double half = h.getBbWidth() / 2, y0 = lp[1] + STEP, y1 = lp[1] + h.getBbHeight() - 0.01;
+        double x = lp[0], z = lp[2];
+        double pushX = 0, pushZ = 0;
+        for (int cx = (int) Math.floor(x - half); cx <= (int) Math.floor(x + half); cx++) {
+            for (int cy = (int) Math.floor(lp[1]); cy <= (int) Math.floor(y1); cy++) {
+                for (int cz = (int) Math.floor(z - half); cz <= (int) Math.floor(z + half); cz++) {
+                    int i = cells.get(Structure.key(cx, cy, cz));
+                    if (i < 0 || i >= s.n || BlockShapes.ghost(s.states[i])) {
+                        continue;
+                    }
+                    for (AABB a : Collision.shape(s.states[i], s.o(i)).toAabbs()) {
+                        double ax = cx + a.minX, bx = cx + a.maxX, ay = cy + a.minY, by = cy + a.maxY, az = cz + a.minZ, bz = cz + a.maxZ;
+                        if (by <= y0 || ay >= y1 || bx <= x - half || ax >= x + half || bz <= z - half || az >= z + half) {
+                            continue;
+                        }
+                        double ox = x < (ax + bx) / 2 ? ax - (x + half) : bx - (x - half);
+                        double oz = z < (az + bz) / 2 ? az - (z + half) : bz - (z - half);
+                        if (Math.abs(ox) < Math.abs(oz)) {
+                            pushX = Math.abs(ox) > Math.abs(pushX) ? ox : pushX;
+                        } else {
+                            pushZ = Math.abs(oz) > Math.abs(pushZ) ? oz : pushZ;
+                        }
+                    }
+                }
+            }
+        }
+        if (pushX == 0 && pushZ == 0) {
+            return false;
+        }
+        double[] from = new double[3];
+        double[] to = new double[3];
+        s.worldOfLocalGrid((float) x, (float) lp[1], (float) z, from);
+        s.worldOfLocalGrid((float) (x + Math.max(-RESOLVE, Math.min(RESOLVE, pushX))), (float) lp[1], (float) (z + Math.max(-RESOLVE, Math.min(RESOLVE, pushZ))), to);
+        double nx = to[0] - from[0], nz = to[2] - from[2];
+        double len = Math.sqrt(nx * nx + nz * nz);
+        h.setPos(h.getX() + nx, h.getY(), h.getZ() + nz);
+        if (len > 1e-6) {
+            double into = (dv.x * nx + dv.z * nz) / len;
+            if (into < 0) {
+                h.setDeltaMovement(dv.x - into * nx / len, dv.y, dv.z - into * nz / len);
+            }
+        }
+        h.needsSync = true;
+        return true;
     }
 
     private static boolean clear(Structure s, Long2IntOpenHashMap cells, int x, double from, int z, double height) {

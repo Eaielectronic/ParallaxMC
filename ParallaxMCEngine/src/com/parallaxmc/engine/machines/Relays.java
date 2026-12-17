@@ -2,20 +2,21 @@ package com.parallaxmc.engine.machines;
 
 import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.Lang;
-import com.parallaxmc.engine.Orient;
 import com.parallaxmc.engine.Structure;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.RedstoneSide;
 
 final class Relays {
     final Yard yard;
@@ -40,31 +41,14 @@ final class Relays {
         Long2LongOpenHashMap old = byPlot.get(s.plot);
         Long2LongOpenHashMap want = new Long2LongOpenHashMap();
         if (s.anyOrient()) {
-            Long2IntOpenHashMap cells = s.cells();
+            WireGraph g = new WireGraph(s);
             for (int i = 0; i < s.n; i++) {
-                if (!wire(s, i)) {
+                if (!g.wire(i)) {
                     continue;
                 }
-                int a = s.o(i);
-                int[] up = Orient.apply(a, 0, 1, 0);
-                for (int dx = -1; dx <= 1; dx++) {
-                    for (int dy = -1; dy <= 1; dy++) {
-                        for (int dz = -1; dz <= 1; dz++) {
-                            int u = dx * up[0] + dy * up[1] + dz * up[2];
-                            int hx = dx - u * up[0], hy = dy - u * up[1], hz = dz - u * up[2];
-                            if (Math.abs(u) != 1 || Math.abs(hx) + Math.abs(hy) + Math.abs(hz) != 1) {
-                                continue;
-                            }
-                            int j = cells.get(Structure.key(s.vx[i] + dx, s.vy[i] + dy, s.vz[i] + dz));
-                            if (j < 0 || s.o(j) == a || !wire(s, j)) {
-                                continue;
-                            }
-                            int gx = s.vx[i] + hx, gy = s.vy[i] + hy, gz = s.vz[i] + hz;
-                            if (cells.get(Structure.key(gx, gy, gz)) >= 0) {
-                                continue;
-                            }
-                            want.put(Plots.cell(s.plot, a, gx, gy, gz).asLong(), Plots.cell(s.plot, s.o(j), s.vx[j], s.vy[j], s.vz[j]).asLong());
-                        }
+                for (WireGraph.Link l : g.links(i)) {
+                    if (l.carrier() != null && s.o(l.to()) != s.o(i)) {
+                        want.put(Plots.cell(s.plot, s.o(i), l.carrier()[0], l.carrier()[1], l.carrier()[2]).asLong(), Plots.cell(s.plot, s.o(l.to()), s.vx[l.to()], s.vy[l.to()], s.vz[l.to()]).asLong());
                     }
                 }
             }
@@ -100,6 +84,55 @@ final class Relays {
                     level.setBlock(rp, st, 3);
                 }
                 set.add(en.getLongKey());
+            }
+        }
+    }
+
+    void shapes(Structure s) {
+        if (!s.anyOrient()) {
+            return;
+        }
+        ServerLevel level = yard.level(s);
+        WireGraph g = new WireGraph(s);
+        for (int i = 0; i < s.n; i++) {
+            if (!g.wire(i)) {
+                continue;
+            }
+            BlockPos at = Plots.cell(s.plot, s.o(i), s.vx[i], s.vy[i], s.vz[i]);
+            BlockState now = level.getBlockState(at);
+            if (!BlockCompat.wire(now)) {
+                continue;
+            }
+            Map<Direction, RedstoneSide> sides = new EnumMap<>(Direction.class);
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                BlockPos n = at.relative(d);
+                BlockState ns = level.getBlockState(n);
+                boolean real = !BlockCompat.wire(ns) && !(Proxies.isProxy(ns) && yard.proxies.at(s, n) && !g.component(n, s.plot));
+                sides.put(d, real ? now.getValue(RedstoneWireBlock.PROPERTY_BY_DIRECTION.get(d)) : RedstoneSide.NONE);
+            }
+            for (WireGraph.Link l : g.links(i)) {
+                sides.put(l.side(), l.kind());
+            }
+            int linked = 0;
+            Direction only = null;
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                if (sides.get(d) != RedstoneSide.NONE) {
+                    linked++;
+                    only = d;
+                }
+            }
+            if (linked == 1) {
+                sides.put(only.getOpposite(), RedstoneSide.SIDE);
+            }
+            BlockState want = now;
+            if (linked > 0) {
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    want = want.setValue(RedstoneWireBlock.PROPERTY_BY_DIRECTION.get(d), sides.get(d));
+                }
+            }
+            if (want != now) {
+                level.setBlock(at, want, 2 | 16);
+                yard.dirty.add(s.plot);
             }
         }
     }

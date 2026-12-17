@@ -7,6 +7,7 @@ use super::report::{Summary, cubes, slice, summarize};
 use super::scene::{self, Scene};
 
 mod bac;
+mod longe;
 mod mur;
 
 fn deg(d: f32) -> f32 {

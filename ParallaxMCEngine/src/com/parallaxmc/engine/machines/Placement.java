@@ -34,6 +34,7 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
+import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -339,6 +340,9 @@ public final class Placement {
             return null;
         }
         Frame f = frame(p, s, idx, hitWorld, normal, true, forced);
+        if (!propped(p, s, idx, f, normal)) {
+            return null;
+        }
         ServerPlayer sp = ((CraftPlayer) p).getHandle();
         float oy = sp.getYRot(), ox = sp.getXRot();
         try {
@@ -393,6 +397,15 @@ public final class Placement {
         return use(p, s, idx, hitWorld, normal, -1);
     }
 
+    boolean propped(Player p, Structure s, int idx, Frame fr, float[] normal) {
+        if (fr.o() == s.o(idx) || !clinging(s, p) || s.states[idx].canBeReplaced()) {
+            return true;
+        }
+        Direction own = Orient.apply(Orient.inv(s.o(idx)), Direction.getApproximateNearest(normal[0], normal[1], normal[2]));
+        BlockPos at = yard.pos(s, idx);
+        return yard.level(s).getBlockState(at).isFaceSturdy(yard.level(s), at, own, SupportType.CENTER);
+    }
+
     boolean cellTaken(Structure s, Frame fr, BlockState clicked) {
         BlockPos target = clicked.canBeReplaced() ? fr.at() : fr.at().relative(fr.face());
         int[] lc = Plots.local(s.plot, target.getX(), target.getY(), target.getZ());
@@ -413,6 +426,9 @@ public final class Placement {
         boolean placing = CraftItemStack.asNMSCopy(p.getInventory().getItemInMainHand()).getItem() instanceof BlockItem;
         Frame fr = frame(p, s, idx, hitWorld, normal, placing, forced);
         if (placing && !BlockRules.usable(s.states[idx]) && cellTaken(s, fr, level.getBlockState(fr.at()))) {
+            return false;
+        }
+        if (placing && !propped(p, s, idx, fr, normal)) {
             return false;
         }
         Direction face = fr.face();

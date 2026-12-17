@@ -28,6 +28,8 @@ pub const CELL: f64 = 0.25;
 pub const REANCHOR: f64 = 3.0;
 pub const MAX_CELLS: i32 = 48;
 pub const SNAP: f64 = 8.0;
+pub const HOLD: f64 = 0.003;
+pub const PIVOT: f64 = 0.5;
 pub static WALL_FROM: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(60);
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -43,6 +45,8 @@ pub struct Stats {
 #[derive(Clone, Default)]
 pub struct Lego {
     anchor: Option<DVec3>,
+    shown: Option<DVec3>,
+    pivot: Option<DVec3>,
     memory: Memory,
     lattice: Lattice,
     scratch: Scratch,
@@ -63,6 +67,8 @@ impl Lego {
 
     pub fn forget(&mut self) {
         self.anchor = None;
+        self.shown = None;
+        self.pivot = None;
         self.memory = Memory::default();
         self.sticky.clear();
     }
@@ -70,6 +76,13 @@ impl Lego {
     pub fn build(&mut self, shell: &Shell, table: &Table, frame: &Frame, view: &View, out: &mut Vec<Cube>) -> Stats {
         let t0 = parallaxmc_engine::diag::on().then(std::time::Instant::now);
         let mut st = Stats::default();
+        let pivot = match self.pivot {
+            Some(p) if p.distance(view.foot) <= PIVOT => p,
+            _ => view.foot,
+        };
+        self.pivot = Some(pivot);
+        let square = frame.squared(pivot);
+        let frame = &square;
         let lf = frame.local(view.foot);
         let fresh = match self.anchor {
             Some(a) => a.distance(lf) > REANCHOR,
@@ -81,18 +94,27 @@ impl Lego {
                     let old = frame.world(a);
                     let k = ((frame.world(lf.round()) - old) / (CELL * SNAP)).round() * SNAP;
                     self.anchor = Some(frame.local(old + k * CELL));
+                    if let Some(s) = self.shown.as_mut() {
+                        *s += k * CELL;
+                    }
                     self.memory.lo -= k.as_ivec3();
                     self.base += k.as_ivec3();
                 }
                 None => {
                     self.anchor = Some(lf.round());
+                    self.shown = None;
                     self.memory = Memory::default();
                     self.base = IVec3::ZERO;
                 }
             }
         }
         let reuse = self.memory.same(frame, shell.stamp);
-        let org = frame.world(self.anchor.unwrap());
+        let exact = frame.world(self.anchor.unwrap());
+        let org = match self.shown {
+            Some(s) if (exact - s).abs().max_element() < HOLD => s,
+            _ => exact,
+        };
+        self.shown = Some(org);
         let (slo, shi) = frame.world_bounds(shell.lo(), shell.hi());
         let (vlo, vhi) = view.swept();
         let lo = DVec3::new(vlo.x - view.radius, view.foot.y - view.down - CELL, vlo.z - view.radius).max(slo - DVec3::splat(CELL));

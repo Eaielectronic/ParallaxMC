@@ -71,10 +71,12 @@ final class Doubles {
         if (ft[0] < b[0] || ft[0] > b[3] + 1 || ft[1] < b[1] || ft[1] > b[4] + 1 || ft[2] < b[2] || ft[2] > b[5] + 1) {
             return;
         }
+        double[] lb = s.localBox(bx.getMinX(), bx.getMinY(), bx.getMinZ(), bx.getMaxX(), bx.getMaxY(), bx.getMaxZ());
         for (int k = 1; k < rs.length; k++) {
             String key = p.getUniqueId() + ":" + rs[k];
-            double[] pp = Plots.plotPoint(s.plot, rs[k], ft[0], ft[1], ft[2]);
-            Location to = new Location(yard.world(s), pp[0], pp[1] - 0.02, pp[2]);
+            double[] lo = Plots.plotPoint(s.plot, rs[k], lb[0], lb[1], lb[2]);
+            double[] hi = Plots.plotPoint(s.plot, rs[k], lb[3], lb[4], lb[5]);
+            Location to = new Location(yard.world(s), (lo[0] + hi[0]) / 2, Math.min(lo[1], hi[1]) - 0.02, (lo[2] + hi[2]) / 2);
             seenRegions.add(key);
             place(byRegion, key, to);
         }

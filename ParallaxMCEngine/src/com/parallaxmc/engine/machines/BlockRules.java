@@ -209,6 +209,6 @@ public final class BlockRules {
     }
 
     static boolean usable(BlockState st) {
-        return st.hasBlockEntity() || BlockCompat.bed(st) || st.hasProperty(BlockStateProperties.OPEN) || st.hasProperty(BlockStateProperties.POWERED) || st.getBlock() instanceof ButtonBlock || st.getBlock() instanceof LeverBlock || st.getBlock() instanceof RepeaterBlock || st.getBlock() instanceof ComparatorBlock || st.getBlock() instanceof NoteBlock || st.getBlock() instanceof CraftingTableBlock;
+        return st.hasBlockEntity() || BlockCompat.bed(st) || st.hasProperty(BlockStateProperties.OPEN) || st.getBlock() instanceof ButtonBlock || st.getBlock() instanceof LeverBlock || st.getBlock() instanceof RepeaterBlock || st.getBlock() instanceof ComparatorBlock || st.getBlock() instanceof NoteBlock || st.getBlock() instanceof CraftingTableBlock;
     }
 }

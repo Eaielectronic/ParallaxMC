@@ -156,7 +156,7 @@ public final class Shadows implements Listener {
     }
 
     private static boolean inert(BlockState st) {
-        return !st.hasBlockEntity() && !st.isRandomlyTicking() && !st.isSignalSource() && !BlockRules.usable(st) && !(st.getBlock() instanceof Fallable);
+        return !st.hasBlockEntity() && !st.isRandomlyTicking() && !st.isSignalSource() && !BlockRules.usable(st) && !st.hasProperty(BlockStateProperties.POWERED) && !(st.getBlock() instanceof Fallable);
     }
 
     private static BlockState faint(BlockState st) {

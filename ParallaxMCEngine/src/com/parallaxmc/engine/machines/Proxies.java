@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.BlockShapes;
 import com.parallaxmc.engine.Orient;
 import com.parallaxmc.engine.Structure;
@@ -138,6 +139,7 @@ final class Proxies {
         for (int i = 0; i < s.n; i++) {
             around(s, s.o(i), s.vx[i], s.vy[i], s.vz[i], 1);
         }
+        yard.relays.shapes(s);
     }
 
     LongOpenHashSet of(int plot) {
@@ -180,7 +182,8 @@ final class Proxies {
                     continue;
                 }
                 Direction toward = Orient.apply(inv, d.getOpposite());
-                best = Math.max(best, level.getSignal(src, toward));
+                int sig = level.getSignal(src, toward);
+                best = Math.max(best, BlockCompat.wire(s.states[i]) && BlockCompat.wire(s.states[j]) ? sig - 1 : sig);
                 if (best >= 15) {
                     break;
                 }

@@ -12,7 +12,6 @@ const SIDE: f64 = 0.298;
 const SKIN: f64 = 0.002;
 const QUANT: f64 = 4096.0;
 const KEEP_TOP: f64 = 0.003;
-const KEEP_XZ: f64 = 0.003;
 
 const UNDER: f64 = 0.1;
 const MOVE: f64 = 0.15;
@@ -258,10 +257,7 @@ impl Slots {
                     Some((p, z)) if (top - (p.y + z as f64)).abs() < KEEP_TOP => p.y + z as f64,
                     _ => (top * QUANT).round() / QUANT,
                 };
-                let (qx, qz) = match self.sent[s] {
-                    Some((p, z)) if z == size && (pos.x - p.x).abs() < KEEP_XZ && (pos.z - p.z).abs() < KEEP_XZ => (p.x, p.z),
-                    _ => (pos.x, pos.z),
-                };
+                let (qx, qz) = (pos.x, pos.z);
                 let was = self.sent[s].filter(|(_, z)| *z == size).map(|(p, z)| p.y + z as f64);
                 let q = self.foot.map_or(q, |f| under_foot(f, qx, qz, q, size as f64, was));
                 self.want[s] = Some((DVec3::new(qx, q - size as f64, qz), size));
