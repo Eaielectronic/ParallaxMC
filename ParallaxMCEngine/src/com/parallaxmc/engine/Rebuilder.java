@@ -14,6 +14,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Quaternionf;
 
 public final class Rebuilder {
+    private static final double STILL = 1e-6;
+
     final Engine engine;
 
     Rebuilder(Engine engine) {
@@ -204,7 +206,7 @@ public final class Rebuilder {
             boolean isMain = part == big;
             Structure ns = successor(sw, s, part, same ? s.id : engine.newId(), isMain ? s.rootId : -1, isMain ? reuse : null);
             engine.add(ns, o[0], o[1], o[2], rot);
-            if (ns.kind == Structure.DYNAMIC) {
+            if (ns.kind == Structure.DYNAMIC && s.lx * s.lx + s.ly * s.ly + s.lz * s.lz + s.ax * s.ax + s.ay * s.ay + s.az * s.az > STILL) {
                 sw.cmd().body(Cmd.BODY_VEL, ns.id).f32(s.lx).f32(s.ly).f32(s.lz).f32(s.ax).f32(s.ay).f32(s.az);
             }
             made.add(ns);

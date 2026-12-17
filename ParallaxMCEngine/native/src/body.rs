@@ -68,6 +68,7 @@ pub fn ffloor(v: f32) -> i32 {
     i - ((v < i as f32) as i32)
 }
 
+#[derive(Clone)]
 pub struct Grid {
     pub min: IVec3,
     pub size: IVec3,

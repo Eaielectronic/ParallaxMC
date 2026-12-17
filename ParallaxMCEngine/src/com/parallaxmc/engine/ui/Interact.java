@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.ui;
 
+import com.parallaxmc.engine.diag.DiagLog;
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import com.parallaxmc.engine.BlockShapes;
 import com.parallaxmc.engine.Engine;
@@ -164,8 +165,14 @@ public final class Interact implements Listener {
         }
         if (yard != null && !yard.busy() && !(p.isSneaking() && item != null && item.getType().isBlock() && !item.getType().isAir())) {
             Pick.Hit hy = assist(aim(p), p);
+            if (DiagLog.on()) {
+                DiagLog.line("CLIC droit p=%s objet=%s vise=%s", p.getName(), item == null ? "-" : item.getType(), hy == null ? "-" : hy.s.id + ":" + hy.voxel + " n=" + hy.normal[0] + "," + hy.normal[1] + "," + hy.normal[2]);
+            }
             if (hy != null && !sitsInstead(p, hy) && yard.placement.interactive(hy.s, hy.voxel, item)) {
                 if (cooldown(lastRight, p, 180)) {
+                    if (DiagLog.on()) {
+                        DiagLog.line("CLIC ignore p=%s delai", p.getName());
+                    }
                     return true;
                 }
                 float[] hn = {(float) hy.normal[0], (float) hy.normal[1], (float) hy.normal[2]};
@@ -387,6 +394,9 @@ public final class Interact implements Listener {
                 boolean placing = p.isSneaking() && held != null && held.getType().isBlock() && !held.getType().isAir();
                 if (vi >= 0 && !placing && !special(held) && e().yard.placement.interactive(solid, vi, held) && !seatClick(p, solid, vi)) {
                     ev.setCancelled(true);
+                    if (DiagLog.on()) {
+                        DiagLog.line("CLIC bloc p=%s s=%d v=%d face=%s", p.getName(), solid.id, vi, ev.getBlockFace());
+                    }
                     if (!cooldown(lastRight, p, 180)) {
                         Vector3f n = solid.quat().conjugate().transform(new Vector3f(ev.getBlockFace().getModX(), ev.getBlockFace().getModY(), ev.getBlockFace().getModZ()));
                         Location ip = ev.getInteractionPoint();

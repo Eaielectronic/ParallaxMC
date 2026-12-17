@@ -1,7 +1,7 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.nms.compat.BlockCompat;
-import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.Structure;
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
@@ -165,24 +165,19 @@ final class Relays {
     public int relayed;
 
     void debugWires(Structure s) {
-        ServerLevel level = yard.level(s);
-        if (!Yard.debug || yard.tick % 40 != 0 || !s.anyOrient()) {
+        if (!DiagLog.on() || yard.tick % 40 != 0 || !s.anyOrient()) {
             return;
         }
+        ServerLevel level = yard.level(s);
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < s.n; i++) {
-            if (wire(s, i) || s.states[i].is(Blocks.REDSTONE_BLOCK) || s.states[i].is(Blocks.REDSTONE_LAMP)) {
-                BlockPos at = Plots.cell(s.plot, s.o(i), s.vx[i], s.vy[i], s.vz[i]);
-                StringBuilder around = new StringBuilder();
-                if (s.o(i) != 0 && wire(s, i)) {
-                    for (Direction d : Yard.DIRS) {
-                        around.append(' ').append(d.getName()).append('=').append(level.getBlockState(at.relative(d)).getBlock().getDescriptionId().replace("block.minecraft.", "")).append(level.getBlockState(at.relative(d)).is(Blocks.TARGET) ? "" + level.getBlockState(at.relative(d)).getValue(BlockStateProperties.POWER) : "");
-                    }
-                }
-                yard.plugin.getLogger().info(Lang.t("engine.yard.fil_case", s.id, s.vx[i], s.vy[i], s.vz[i], s.o(i), level.getBlockState(at), around));
+            if (wire(s, i)) {
+                BlockState st = level.getBlockState(Plots.cell(s.plot, s.o(i), s.vx[i], s.vy[i], s.vz[i]));
+                sb.append(' ').append(s.vx[i]).append(',').append(s.vy[i]).append(',').append(s.vz[i]).append('/').append(s.o(i)).append('=').append((int) (BlockCompat.wire(st) ? st.getValue(BlockStateProperties.POWER) : -1));
             }
         }
         Long2LongOpenHashMap map = byPlot.get(s.plot);
-        yard.plugin.getLogger().info(Lang.t("engine.yard.fil_relais_coin", s.id, (map == null ? 0 : map.size())));
+        DiagLog.line("FILS s=%d relais=%d%s", s.id, map == null ? 0 : map.size(), sb);
     }
 
     void forget(int plot) {

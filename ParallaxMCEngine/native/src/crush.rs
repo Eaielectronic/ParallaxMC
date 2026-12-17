@@ -259,3 +259,79 @@ fn vitesse_imposee_apres_une_suppression_dans_le_meme_tick() {
     r.tick(|_| {}, &[2]);
     assert!(r.last.contains_key(&2));
 }
+
+fn rest_state(e: &Engine, id: i32) -> (rapier3d::glamx::DVec3, bool) {
+    let b = &e.bodies[&id];
+    let (p, _) = e.body_world_pose(b);
+    (p, e.lanes[b.lane].bodies[b.handle].is_sleeping() || b.frozen_sleeping)
+}
+
+fn cubes(w: &mut Writer, id: i32, origin: [f64; 3], cells: &[[i16; 3]]) {
+    w.u8(3);
+    w.i32(id);
+    w.u8(0);
+    w.u8(0);
+    for v in origin {
+        w.f64(v);
+    }
+    for v in [0.0f32, 0.0, 0.0, 1.0] {
+        w.f32(v);
+    }
+    w.u32(cells.len() as u32);
+    for c in cells {
+        w.i16(c[0]);
+        w.i16(c[1]);
+        w.i16(c[2]);
+        w.u16(STONE);
+    }
+}
+
+#[test]
+fn bloc_ajoute_a_une_structure_au_repos_ne_la_secoue_pas() {
+    let mut r = Run::new();
+    let base: Vec<[i16; 3]> = (0..3).flat_map(|x| (0..3).map(move |z| [x, 0, z])).collect();
+    let b2 = base.clone();
+    r.tick(|n| cubes(n, 1, [7.0, 0.0, 7.0], &b2), &[]);
+    let mut slept = false;
+    for _ in 0..400 {
+        r.tick(|_| {}, &[]);
+        if rest_state(&r.e, 1).1 {
+            slept = true;
+            break;
+        }
+    }
+    assert!(slept, "la structure ne s'endort pas");
+    let (before, _) = rest_state(&r.e, 1);
+    let b = &r.e.bodies[&1];
+    let (gp, _) = r.e.body_world_pose(b);
+    let origin = gp - (b.proto.com.as_dvec3());
+    let mut grown = base.clone();
+    grown.push([1, 1, 1]);
+    let lift = 0.1;
+    r.tick(|n| cubes(n, 1, [origin.x, origin.y, origin.z], &grown), &[]);
+    let mut worst = 0.0f64;
+    let mut woke = false;
+    for _ in 0..40 {
+        r.tick(|_| {}, &[]);
+        let (p, asleep) = rest_state(&r.e, 1);
+        woke |= !asleep;
+        worst = worst.max((p.y - before.y - lift).abs());
+    }
+    let (_, asleep) = rest_state(&r.e, 1);
+    println!("réveillée {woke}, endormie à la fin {asleep}, mouvement {:.5}", worst);
+    assert!(worst < 0.001 && asleep, "la structure bouge quand on ajoute un bloc : {worst:.4}");
+}
+
+#[test]
+fn hauteur_de_repos_d_une_forme_a_deux_etages() {
+    let mut r = Run::new();
+    let mut cells: Vec<[i16; 3]> = (0..3).flat_map(|x| (0..3).map(move |z| [x, 0, z])).collect();
+    cells.push([1, 1, 1]);
+    let c2 = cells.clone();
+    r.tick(|n| cubes(n, 1, [7.0, 0.0, 7.0], &c2), &[]);
+    for _ in 0..200 {
+        r.tick(|_| {}, &[]);
+    }
+    let (p, asleep) = rest_state(&r.e, 1);
+    assert!((p.y - 0.6).abs() < 0.01 && asleep, "forme neuve : centre y {:.5}, endormie {asleep}", p.y);
+}

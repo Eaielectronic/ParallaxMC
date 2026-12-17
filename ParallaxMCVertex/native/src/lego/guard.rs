@@ -135,6 +135,27 @@ pub fn behind(local: Vec3, safe: Vec3, age: u32, over: bool) -> bool {
     !over && gap > SELF * age as f64 + SLACK
 }
 
+pub const REACH_STEP: f64 = 0.05;
+const FRAME: [(f64, f64, f64); 9] = [(0.0, 0.2, 0.0), (0.0, 0.9, 0.0), (0.0, 1.6, 0.0), (0.29, 0.9, 0.29), (-0.29, 0.9, 0.29), (0.29, 0.9, -0.29), (-0.29, 0.9, -0.29), (0.29, 0.2, 0.0), (-0.29, 0.2, 0.0)];
+
+pub fn blocked(foot: DVec3, solid: &impl Fn(DVec3) -> bool) -> bool {
+    FRAME.iter().any(|&(x, y, z)| solid(foot + DVec3::new(x, y, z)))
+}
+
+pub fn reach(from: DVec3, to: DVec3, solid: &impl Fn(DVec3) -> bool) -> DVec3 {
+    let d = to - from;
+    let n = (d.length() / REACH_STEP).ceil().max(1.0) as usize;
+    let mut last = from;
+    for k in 1..=n {
+        let p = from + d * (k as f64 / n as f64);
+        if blocked(p, solid) {
+            return last;
+        }
+        last = p;
+    }
+    to
+}
+
 pub fn rescue(foot: DVec3, vy: f64, safe_y: f64, solid: impl Fn(DVec3) -> bool) -> Option<f64> {
     let falling = vy <= FALL;
     let inside = solid(foot + DVec3::new(0.0, 0.3, 0.0)) || solid(foot + DVec3::new(0.0, 1.0, 0.0));
@@ -183,6 +204,19 @@ mod tests {
         assert!((t - 10.0).abs() < 0.01, "{t}");
         assert!(crossed(DVec3::new(0.0, 8.8, 0.0), DVec3::new(0.0, 8.2, 0.0), &deck).is_none());
         assert!(crossed(DVec3::new(4.0, 12.0, 0.0), DVec3::new(4.0, 8.5, 0.0), &deck).is_none());
+    }
+
+    fn room(p: DVec3) -> bool {
+        deck(p) || p.x >= 1.0 && p.x < 2.0 && p.z.abs() < 3.0 && p.y >= 10.0 && p.y < 13.0
+    }
+
+    #[test]
+    fn le_sauvetage_ne_traverse_pas_un_mur() {
+        let to = reach(DVec3::new(-1.0, 10.0, 0.0), DVec3::new(3.0, 10.0, 0.0), &room);
+        assert!(to.x <= 1.0 - 0.29 + 1e-9, "{to:?}");
+        assert!(to.x > 0.5, "{to:?}");
+        let free = reach(DVec3::new(-1.0, 10.0, 0.0), DVec3::new(-2.0, 10.0, 1.0), &room);
+        assert_eq!(free, DVec3::new(-2.0, 10.0, 1.0));
     }
 
     #[test]

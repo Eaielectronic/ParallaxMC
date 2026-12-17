@@ -484,12 +484,12 @@ impl Vertex {
                     if let Some(t) = crate::lego::guard::rescue(pos + DVec3::new(0.0, tol, 0.0), vel.y, safe_w.y, solid) {
                         rescue = Some((t + crate::lego::guard::ABOVE + ahead.y.max(0.0), DVec3::ZERO));
                     } else if !on_ground && crate::lego::guard::behind(local, safe, age, crate::lego::guard::over(pos, &solid)) {
-                        let target = safe_w + ahead;
+                        let target = crate::lego::guard::reach(safe_w, safe_w + ahead, &solid);
                         let y = crate::lego::guard::top(target - DVec3::new(0.0, 0.6, 0.0), &solid).filter(|t| (t - target.y).abs() < 0.7).unwrap_or(target.y);
                         let est = pos;
                         rescue = Some((y + crate::lego::guard::ABOVE, target - est));
                     } else if id == wb && wedge >= crate::lego::guard::WEDGE && DVec3::new(safe_w.x + ahead.x - pos.x, 0.0, safe_w.z + ahead.z - pos.z).length() < crate::lego::guard::WEDGE_BACK + crate::lego::guard::WEDGE_PACE * lag as f64 {
-                        let target = safe_w + ahead;
+                        let target = crate::lego::guard::reach(safe_w, safe_w + ahead, &solid);
                         let y = crate::lego::guard::top(target - DVec3::new(0.0, 0.6, 0.0), &solid).filter(|t| (t - target.y).abs() < 0.7).unwrap_or(target.y);
                         rescue = Some((y + crate::lego::guard::ABOVE, target - pos));
                     }

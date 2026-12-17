@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.machines;
 
+import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.nms.compat.BlockCompat;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.Orient;
@@ -397,6 +398,12 @@ public final class Placement {
         return use(p, s, idx, hitWorld, normal, -1);
     }
 
+    static void note(Player p, Structure s, int idx, Frame fr, String what) {
+        if (DiagLog.on()) {
+            DiagLog.line("POSE p=%s s=%d v=%d o=%d->%d case=%s face=%s tourne=%b %s", p.getName(), s.id, idx, s.o(idx), fr.o(), fr.at().toShortString(), fr.face(), fr.turned(), what);
+        }
+    }
+
     boolean propped(Player p, Structure s, int idx, Frame fr, float[] normal) {
         if (fr.o() == s.o(idx) || !clinging(s, p) || s.states[idx].canBeReplaced()) {
             return true;
@@ -426,9 +433,11 @@ public final class Placement {
         boolean placing = CraftItemStack.asNMSCopy(p.getInventory().getItemInMainHand()).getItem() instanceof BlockItem;
         Frame fr = frame(p, s, idx, hitWorld, normal, placing, forced);
         if (placing && !BlockRules.usable(s.states[idx]) && cellTaken(s, fr, level.getBlockState(fr.at()))) {
+            note(p, s, idx, fr, "case-prise");
             return false;
         }
         if (placing && !propped(p, s, idx, fr, normal)) {
+            note(p, s, idx, fr, "sans-appui");
             return false;
         }
         Direction face = fr.face();
@@ -480,6 +489,7 @@ public final class Placement {
             sp.setYHeadRot(oh);
             yard.busy = false;
         }
+        note(p, s, idx, fr, res.toString());
         yard.scanner.touchRegion(s, fr.o());
         if (yard.decor.wants(level.getBlockState(at)) || yard.decor.wants(level.getBlockState(at.relative(face)))) {
             yard.decor.redecorate(s);

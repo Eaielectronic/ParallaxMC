@@ -35,7 +35,7 @@ impl World {
     }
 
     pub fn create_body(&mut self, id: i32, kind: u8, flags: u8, grid_origin: DVec3, rot: Quat, voxels: &[(IVec3, u16)]) {
-        self.remove_body(id);
+        let resting = self.bodies.get(&id).filter(|b| self.lanes[b.lane].bodies[b.handle].is_sleeping() || b.frozen_sleeping).map(|b| (b.grid.clone(), b.settled, b.calm, b.rest, b.frozen_sleeping));
         if !self.origin_set {
             self.origin = (grid_origin / 16.0).floor() * 16.0;
             self.origin_set = true;
@@ -43,8 +43,38 @@ impl World {
         let (proto, grid, samples, weight) = bake(voxels, &self.materials, kind, flags);
         let com_world = grid_origin + (rot * proto.com).as_dvec3();
         let lp = self.to_local(com_world);
+        let grown = resting.as_ref().is_some_and(|r| grew(&r.0, &grid));
+        if self.reshape(id, &proto, lp, rot, grown) {
+            let mut radius = 0.0f32;
+            for (v, _) in voxels {
+                radius = radius.max((v.as_vec3() + Vec3::splat(0.5) - proto.com).length() + 0.87);
+            }
+            let b = self.bodies.get_mut(&id).unwrap();
+            b.proto = proto;
+            b.grid = grid;
+            b.samples = samples;
+            b.sample_weight = weight;
+            b.voxel_count = voxels.len() as u32;
+            b.radius = radius;
+            b.prev_pos = com_world;
+            b.prev_rot = rot;
+            b.rest_pos = com_world;
+            b.rest_rot = rot;
+            b.heaped = false;
+            b.info_sent = false;
+            b.sent_state = u8::MAX;
+            b.sent_pos = DVec3::splat(f64::NAN);
+            if !grown {
+                b.settled = false;
+            }
+            return;
+        }
+        self.remove_body(id);
         let lane = 0;
-        let rb = rigid_builder(&proto, lp, rot).build();
+        let mut rb = rigid_builder(&proto, lp, rot).build();
+        if grown {
+            rb.sleep();
+        }
         let handle = self.lanes[lane].insert_body(rb);
         let collider = self.lanes[lane].insert_collider(collider_builder(&proto), Some(handle));
         let mut radius = 0.0f32;
@@ -90,6 +120,13 @@ impl World {
             extra_mass: (0.0, None),
             aero: None,
         };
+        let mut body = body;
+        if let (true, Some((_, settled, calm, rest, frozen))) = (grown, resting) {
+            body.settled = settled;
+            body.calm = calm;
+            body.rest = rest;
+            body.frozen_sleeping = frozen;
+        }
         self.bodies.insert(id, body);
     }
 
@@ -123,6 +160,37 @@ impl World {
             }
             b.extra_mass = (want, Some(b.handle));
         }
+    }
+
+    fn reshape(&mut self, id: i32, proto: &Proto, lp: Vec3, rot: Quat, grown: bool) -> bool {
+        let Some(b) = self.bodies.get(&id) else { return false };
+        if b.proto.kind != proto.kind || b.proto.flags != proto.flags {
+            return false;
+        }
+        let (lane, handle, collider) = (b.lane, b.handle, b.collider);
+        if !grown {
+            let (lo, hi) = self.world_aabb(b, 0.6);
+            self.unsettle_near(lo, hi, "voisin-retire");
+        }
+        let gone: Vec<i32> = self.joints.iter().filter(|(_, j)| j.a == id || j.b == id).map(|(k, _)| *k).collect();
+        for jid in gone {
+            self.remove_joint(jid);
+        }
+        let w = &mut self.lanes[lane];
+        let co = &mut w.colliders[collider];
+        co.set_shape(proto.shape.clone());
+        co.set_position_wrt_parent(Pose::from_translation(-proto.com) * proto.offset);
+        co.set_mass_properties(proto.mass.transform_by(&proto.offset.inverse()));
+        co.set_friction(proto.friction);
+        co.set_restitution(proto.restitution);
+        let rb = &mut w.bodies[handle];
+        let sleeping = rb.is_sleeping();
+        rb.set_position(Pose::from_parts(lp, rot), !grown);
+        rb.recompute_mass_properties_from_colliders(&w.colliders);
+        if grown && sleeping {
+            rb.sleep();
+        }
+        true
     }
 
     pub fn remove_body(&mut self, id: i32) {
@@ -204,4 +272,18 @@ impl World {
         let m = DVec3::splat(margin + v);
         (self.to_world(aabb.mins) - m, self.to_world(aabb.maxs) + m)
     }
+}
+
+fn grew(old: &crate::body::Grid, new: &crate::body::Grid) -> bool {
+    for y in 0..old.size.y {
+        for z in 0..old.size.z {
+            for x in 0..old.size.x {
+                let v = old.min + IVec3::new(x, y, z);
+                if old.get(v) & crate::body::SOLID != 0 && new.get(v) & crate::body::SOLID == 0 {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
