@@ -157,28 +157,27 @@ pub fn reach(from: DVec3, to: DVec3, solid: &impl Fn(DVec3) -> bool) -> DVec3 {
 }
 
 pub const PASS_MAX: f64 = 3.0;
-const TORSO: [(f64, f64, f64); 7] = [(0.0, 0.9, 0.0), (0.0, 1.6, 0.0), (0.0, 1.25, 0.0), (0.29, 1.25, 0.29), (-0.29, 1.25, 0.29), (0.29, 1.25, -0.29), (-0.29, 1.25, -0.29)];
+const CORE: [f64; 3] = [0.9, 1.25, 1.6];
+const TORSO: [(f64, f64); 5] = [(0.0, 0.0), (0.29, 0.29), (-0.29, 0.29), (0.29, -0.29), (-0.29, -0.29)];
+
+fn core(foot: DVec3, solid: &impl Fn(DVec3) -> bool) -> bool {
+    CORE.iter().any(|&y| solid(foot + DVec3::new(0.0, y, 0.0)))
+}
 
 fn torso(foot: DVec3, solid: &impl Fn(DVec3) -> bool) -> bool {
-    TORSO.iter().any(|&(x, y, z)| solid(foot + DVec3::new(x, y, z)))
+    CORE.iter().any(|&y| TORSO.iter().any(|&(x, z)| solid(foot + DVec3::new(x, y, z))))
 }
 
 pub fn passed(from: DVec3, to: DVec3, solid: &impl Fn(DVec3) -> bool) -> Option<DVec3> {
     let d = to - from;
     let len = d.length();
-    if len < 1e-6 || len > PASS_MAX || torso(from, solid) {
+    if len < 1e-6 || len > PASS_MAX || core(from, solid) {
         return None;
     }
     let n = (len / REACH_STEP).ceil() as usize;
-    let mut last = from;
-    for k in 1..=n {
-        let p = from + d * (k as f64 / n as f64);
-        if torso(p, solid) {
-            return Some(last);
-        }
-        last = p;
-    }
-    None
+    let at = |k: usize| from + d * (k as f64 / n as f64);
+    let hit = (1..=n).find(|&k| core(at(k), solid))?;
+    Some((0..hit).rev().map(at).find(|&p| !torso(p, solid)).unwrap_or(from))
 }
 
 pub fn rescue(foot: DVec3, vy: f64, safe_y: f64, solid: impl Fn(DVec3) -> bool) -> Option<f64> {

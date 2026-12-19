@@ -1,7 +1,8 @@
 use parallaxmc_engine::fast::FastMap;
 use rapier3d::glamx::{DVec3, IVec3};
 
-use super::pack::{Cube, View};
+use super::CELL;
+use super::pack::{Cube, LATTICE, ROUGH, View, WALL};
 use super::player::STEP;
 
 const REACH: f64 = 1.5;
@@ -10,6 +11,10 @@ const HEAD_MARGIN: f64 = 0.25;
 const HALF_WIDTH: f64 = 0.3;
 const EPS: f64 = 1e-6;
 const MARGIN: f64 = 0.15;
+const GROUNDED: f64 = 0.01;
+const TOP_LEVEL: i32 = 3;
+const WALL_CODE: i32 = 5;
+const WALL_KEY: i32 = 1000;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Seen {
@@ -26,11 +31,19 @@ pub fn max_climb() -> f64 {
 
 pub fn flatten(cubes: &mut [Cube], view: &View, sticky: &mut Sticky) {
     let run = max_climb();
+    let y0 = ground(cubes, view).unwrap_or(view.foot.y + view.drift.y.max(0.0)) + ABOVE_FOOT;
     let mut next = Sticky::default();
     for (d, (axis, sign)) in [(0usize, 1.0f64), (0, -1.0), (2, 1.0), (2, -1.0)].into_iter().enumerate() {
-        fill(cubes, view, axis, sign, run, d as u8, sticky, &mut next);
+        fill(cubes, view, y0, axis, sign, run, d as u8, sticky, &mut next);
     }
     *sticky = next;
+}
+
+fn ground(cubes: &[Cube], view: &View) -> Option<f64> {
+    let f = view.foot;
+    let under = |c: &&Cube| c.min.x < f.x + HALF_WIDTH && c.max().x > f.x - HALF_WIDTH && c.min.z < f.z + HALF_WIDTH && c.max().z > f.z - HALF_WIDTH;
+    let top = cubes.iter().filter(under).map(|c| c.max().y).filter(|&t| t <= f.y + GROUNDED && t >= f.y - view.down).reduce(f64::max)?;
+    (top < f.y - GROUNDED).then_some(top)
 }
 
 fn near(c: &Cube, axis: usize, sign: f64) -> f64 {
@@ -38,19 +51,18 @@ fn near(c: &Cube, axis: usize, sign: f64) -> f64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fill(cubes: &mut [Cube], view: &View, axis: usize, sign: f64, run: f64, dir: u8, sticky: &Sticky, next: &mut Sticky) {
+fn fill(cubes: &mut [Cube], view: &View, y0: f64, axis: usize, sign: f64, run: f64, dir: u8, sticky: &Sticky, next: &mut Sticky) {
     let lat = 2 - axis;
     let (lo, hi) = view.swept();
     let f = view.foot;
     let front = sign * f[axis] + HALF_WIDTH;
-    let y0 = f.y + ABOVE_FOOT + view.drift.y.max(0.0);
     let y1 = f.y + STEP + view.height + HEAD_MARGIN;
     let me_lo = DVec3::new(f.x - HALF_WIDTH, f.y, f.z - HALF_WIDTH);
     let me_hi = DVec3::new(f.x + HALF_WIDTH, f.y + view.height, f.z + HALF_WIDTH);
     let reach = front + (view.drift[axis] * sign).max(0.0) + MARGIN;
     let horizon = reach + REACH;
     let orig: Vec<f64> = cubes.iter().map(|c| near(c, axis, sign)).collect();
-    let mut amount: Vec<f64> = cubes.iter().zip(&orig).map(|(c, &o)| sticky.get(&(c.key, dir)).filter(|s| (s.orig - o).abs() < EPS).map_or(0.0, |s| s.amount)).collect();
+    let mut amount: Vec<f64> = cubes.iter().zip(&orig).map(|(c, &o)| sticky.get(&(c.key, dir)).filter(|s| (s.orig - o).abs() < EPS).map_or_else(|| inherited(c, o, dir, sticky), |s| s.amount)).collect();
     let mut wall: Vec<usize> = Vec::new();
     for (i, c) in cubes.iter().enumerate() {
         let (a, b) = (c.min, c.max());
@@ -73,6 +85,29 @@ fn fill(cubes: &mut [Cube], view: &View, axis: usize, sign: f64, run: f64, dir: 
             next.insert((c.key, dir), Seen { orig: orig[i], amount: amount[i] });
         }
     }
+}
+
+fn cell(c: &Cube) -> Option<(IVec3, i32)> {
+    let code = c.key.x.rem_euclid(8);
+    let x = c.key.x.div_euclid(8);
+    match c.kind {
+        LATTICE | ROUGH if code <= TOP_LEVEL => Some((IVec3::new(x, c.key.y, c.key.z), code)),
+        WALL => Some((IVec3::new(x, c.key.y - WALL_KEY, c.key.z), 0)),
+        _ => None,
+    }
+}
+
+fn inherited(c: &Cube, o: f64, dir: u8, sticky: &Sticky) -> f64 {
+    let Some((at, level)) = cell(c) else { return 0.0 };
+    let wall = (level == 0 && c.kind != WALL).then(|| IVec3::new(at.x * 8 + WALL_CODE, at.y + WALL_KEY, at.z));
+    let lattice = (level.max(if c.kind == WALL { 0 } else { level + 1 })..=TOP_LEVEL).map(|l| {
+        let s = 1 << l;
+        (IVec3::new(at.x.div_euclid(s) * s * 8 + l, at.y.div_euclid(s) * s, at.z.div_euclid(s) * s), (s as f64) * CELL)
+    });
+    wall.map(|k| (k, CELL)).into_iter().chain(lattice).find_map(|(k, size)| {
+        let seen = sticky.get(&(k, dir))?;
+        (o >= seen.orig - EPS && o <= seen.orig + size + EPS).then(|| (o - (seen.orig - seen.amount)).max(0.0))
+    }).unwrap_or(0.0)
 }
 
 pub fn profile(spans: &[(f64, f64, f64)], y0: f64, y1: f64, front: f64, run: f64) -> Vec<(usize, f64)> {

@@ -55,7 +55,8 @@ impl Vertex {
         if gx.is_none() && gz.is_none() {
             return Some((face, y0));
         }
-        let n = DVec3::new(-gx.unwrap_or(0.0), 1.0, -gz.unwrap_or(0.0)).normalize().as_vec3();
+        let of_face = |c: f32| if face.y > STEEP_WALL { -(c / face.y) as f64 } else { 0.0 };
+        let n = DVec3::new(-gx.unwrap_or_else(|| of_face(face.x)), 1.0, -gz.unwrap_or_else(|| of_face(face.z))).normalize().as_vec3();
         let along = face.x * n.x + face.z * n.z;
         if face.y < n.y && face.y > 0.0 && along > 0.0 {
             return Some((face, y0));

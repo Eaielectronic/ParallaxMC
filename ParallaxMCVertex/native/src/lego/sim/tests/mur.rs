@@ -62,7 +62,7 @@ fn trace_mur() {
     let mut sim = Sim::new(setup);
     let still: Driver = Box::new(|_, _| (Input::default(), 0.0));
     sim.run(20, &still);
-    let go = walk([0.0, 1.0], false);
+    let go = walk([0.0, 1.0], std::env::var_os("TSAUT").is_some());
     for k in 0..to {
         sim.run(1, &go);
         let s = sim.log.last().unwrap();
@@ -73,7 +73,7 @@ fn trace_mur() {
         let bb = sim.client.aabb();
         let mut rows: Vec<String> = Vec::new();
         for b in sim.boxes.iter() {
-            if b.max.x > bb.min.x && b.min.x < bb.max.x && b.max.y > bb.min.y + 0.01 && b.min.y < bb.max.y + 0.7 && b.max.z > bb.max.z - 0.6 && b.min.z < bb.max.z + 0.4 {
+            if b.max.x > bb.min.x && b.min.x < bb.max.x && b.max.y > bb.min.y - 0.3 && b.min.y < bb.max.y + 0.7 && b.max.z > bb.max.z - 0.6 && b.min.z < bb.max.z + 0.4 {
                 let over = b.min.z < bb.max.z && b.max.z > bb.min.z && b.min.y < bb.max.y && b.max.y > bb.min.y;
                 rows.push(format!("y{:.2}..{:.2} z{:+.3}..{:+.3} t{:.2}{}", b.min.y - bb.min.y, b.max.y - bb.min.y, b.min.z - bb.max.z, b.max.z - bb.max.z, b.max.x - b.min.x, if over { " DANS" } else { "" }));
             }
@@ -84,4 +84,26 @@ fn trace_mur() {
             println!("    {r}");
         }
     }
+}
+
+fn jump_into(tilt: f32, latency: usize) -> f64 {
+    let go: Driver = Box::new(move |_, s: &Sim| (Input { forward: 1.0, jump: true, ..Default::default() }, s.yaw_for([0.0, 1.0])));
+    let (_, sim) = run(mur(), Quat::from_rotation_x(tilt.to_radians()), None, go, 120, 20, latency);
+    sim.log.iter().filter(|s| s.on_ground).map(|s| s.local.y - 1.0).fold(0.0, f64::max)
+}
+
+#[test]
+fn mur_penche_ne_se_grimpe_pas_en_sautant() {
+    let mut bad = Vec::new();
+    let cases = [4.0f32, 8.0, 15.0].iter().flat_map(|&t| (0..4).map(move |l| (t, l))).chain([(-4.0, 0), (-8.0, 0), (-15.0, 0)]);
+    for (tilt, latency) in cases {
+        {
+            let rise = jump_into(tilt, latency);
+            println!("mur penché {tilt:+}° latence {latency} en sautant : posé à {rise:.3} au-dessus du plancher");
+            if rise > 0.3 {
+                bad.push((tilt, latency, rise));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "mur penché grimpé en sautant : {bad:?}");
 }
