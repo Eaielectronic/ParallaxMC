@@ -54,3 +54,30 @@ fn face_de_mur_plane() {
     }
     assert!(bad.is_empty(), "faces de mur en escalier : {bad:?}");
 }
+
+#[test]
+fn le_serveur_ramene_qui_traverse_un_mur() {
+    use super::super::harness::{Driver, Link, Setup, Sim};
+    use super::super::mc::Input;
+    use rapier3d::glamx::DVec3;
+    let mut sc = Scene { name: "mur antitriche", spawn: [4.5, 1.0, 5.2], walk: [0.0, 1.0], steps: 40, ..Default::default() };
+    sc.fill([-2, 0, -2], [11, 0, 11], 0);
+    sc.fill([-2, 1, 6], [11, 3, 6], 0);
+    let mut bad = Vec::new();
+    for latency in [0, 2] {
+        let mut setup = Setup::new(sc.clone(), Quat::IDENTITY);
+        setup.link = Link::direct(latency);
+        let mut sim = Sim::new(setup);
+        let still: Driver = Box::new(|_, _| (Input::default(), 0.0));
+        sim.run(30, &still);
+        let f = sim.frame();
+        sim.client.pos = f.world(DVec3::new(4.5, 1.0, 7.6));
+        sim.run(30, &still);
+        let z = sim.local().z;
+        println!("latence {latency} : z local après triche {z:.3}");
+        if z > 5.75 {
+            bad.push((latency, z));
+        }
+    }
+    assert!(bad.is_empty(), "le joueur reste de l'autre côté du mur : {bad:?}");
+}

@@ -509,6 +509,20 @@ impl Vertex {
                             }
                     }
                 }
+            if rescue.is_none() && !seated && self.cfg.guard && p.guard.hold == 0 && p.arrive == 0
+                && let Some(q) = prev {
+                    for id in world.order.iter() {
+                        let b = &world.bodies[id];
+                        if b.tier != 0 || pos.distance(world.body_world_pose(b).0) > b.radius as f64 + crate::lego::guard::PASS_MAX {
+                            continue;
+                        }
+                        let from = if *id == carrier { q + d } else { q };
+                        if let Some(back) = crate::lego::guard::passed(from, pos, &|w| inside(*id, w)) {
+                            rescue = Some((back.y + crate::lego::guard::ABOVE, back - pos));
+                            break;
+                        }
+                    }
+                }
             let p = self.players.get_mut(&pid).unwrap();
             if seated {
                 p.guard = crate::lego::guard::Guard::default();

@@ -31,6 +31,10 @@ final class WireGraph {
         return cells.get(Structure.key(c[0], c[1], c[2]));
     }
 
+    boolean source(int i) {
+        return i >= 0 && !wire(i) && s.states[i].isSignalSource();
+    }
+
     boolean solid(int[] c) {
         int i = at(c);
         return i >= 0 && !wire(i) && !BlockShapes.ghost(s.states[i]);
@@ -58,6 +62,15 @@ final class WireGraph {
         return a[0] == b[0] * k && a[1] == b[1] * k && a[2] == b[2] * k;
     }
 
+    boolean linked(int i, int j) {
+        for (Link l : links(i)) {
+            if (l.to() == j) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     List<Link> links(int i) {
         List<Link> out = new ArrayList<>(4);
         int[] c = {s.vx[i], s.vy[i], s.vz[i]};
@@ -72,7 +85,7 @@ final class WireGraph {
                 continue;
             }
             k = at(above);
-            if (wire(k) && same(up(k), w, -1) && solid(beside)) {
+            if ((wire(k) || source(k)) && same(up(k), w, -1) && solid(beside)) {
                 out.add(new Link(d, RedstoneSide.UP, k, null));
                 continue;
             }

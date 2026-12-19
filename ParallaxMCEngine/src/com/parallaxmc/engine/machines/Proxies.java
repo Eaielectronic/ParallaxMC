@@ -165,6 +165,7 @@ final class Proxies {
         }
         Long2IntOpenHashMap cells = s.cells();
         List<long[]> changes = null;
+        WireGraph graph = null;
         for (long k : set) {
             BlockPos p = BlockPos.of(k);
             int[] l = Plots.local(s.plot, p.getX(), p.getY(), p.getZ());
@@ -181,9 +182,17 @@ final class Proxies {
                 if (j < 0 || s.o(j) != l[3]) {
                     continue;
                 }
-                Direction toward = Orient.apply(inv, d.getOpposite());
-                int sig = level.getSignal(src, toward);
-                best = Math.max(best, BlockCompat.wire(s.states[i]) && BlockCompat.wire(s.states[j]) ? sig - 1 : sig);
+                int sig;
+                if (BlockCompat.wire(s.states[i]) && BlockCompat.wire(s.states[j])) {
+                    if (graph == null) {
+                        graph = new WireGraph(s);
+                    }
+                    BlockState w = level.getBlockState(src);
+                    sig = graph.linked(i, j) && BlockCompat.wire(w) ? w.getValue(BlockStateProperties.POWER) - 1 : 0;
+                } else {
+                    sig = level.getSignal(src, Orient.apply(inv, d.getOpposite()));
+                }
+                best = Math.max(best, sig);
                 if (best >= 15) {
                     break;
                 }
