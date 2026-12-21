@@ -331,10 +331,21 @@ public final class Yard {
         }
         claim(s, plot);
         migrate(s);
-        wipe(s, true);
+        wipe(s, false);
         proxies.restore(s);
+        place(s);
         wake(s);
         proxies.refresh(s);
+    }
+
+    private void place(Structure s) {
+        ServerLevel level = level(s);
+        for (int i = 0; i < s.n; i++) {
+            BlockPos p = pos(s, i);
+            if (level.getBlockState(p) != s.states[i]) {
+                level.setBlock(p, s.states[i], 2 | 16);
+            }
+        }
     }
 
     private void migrate(Structure s) {
