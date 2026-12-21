@@ -523,6 +523,23 @@ impl Vertex {
                         }
                     }
                 }
+            let near: Vec<i32> = world.order.iter().copied().filter(|id| {
+                let b = &world.bodies[id];
+                b.tier == 0 && pos.distance(world.body_world_pose(b).0) <= b.radius as f64 + crate::lego::guard::PASS_MAX
+            }).collect();
+            let solid_any = |w: DVec3| near.iter().any(|id| inside(*id, w));
+            let good_world = p.guard.good.and_then(|(id, at)| if id == -1 { Some(at) } else { solid_of(id).map(|(bp, bq, com)| bp + (bq * (at.as_vec3() - com)).as_dvec3()) })
+                .filter(|g| g.distance(pos) <= crate::lego::guard::GOOD_FAR);
+            if rescue.is_none() && !seated && self.cfg.guard && p.guard.hold == 0 && p.arrive == 0
+                && crate::lego::guard::in_solid(pos, &solid_any)
+                && let Some(g) = good_world {
+                    rescue = Some((g.y + crate::lego::guard::ABOVE, g - pos));
+                }
+            let clean = crate::lego::guard::clear_body(pos, &solid_any);
+            let good = clean.then(|| match solid_of(carrier) {
+                Some((bp, bq, com)) => (carrier, (bq.inverse() * (pos - bp).as_vec3() + com).as_dvec3()),
+                None => (-1, pos),
+            });
             let p = self.players.get_mut(&pid).unwrap();
             if seated {
                 p.guard = crate::lego::guard::Guard::default();
@@ -530,6 +547,11 @@ impl Vertex {
             p.guard.tick();
             p.guard.wedge = wedge;
             p.guard.last = Some(pos);
+            if seated {
+                p.guard.good = None;
+            } else if good.is_some() && rescue.is_none() {
+                p.guard.good = good;
+            }
             if let Some((id, local)) = standing {
                 p.guard.standing(id, local, d);
             }

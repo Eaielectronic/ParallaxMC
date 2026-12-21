@@ -30,11 +30,12 @@ pub struct Guard {
     pub count: u32,
     pub wedge: u32,
     pub last: Option<DVec3>,
+    pub good: Option<(i32, DVec3)>,
 }
 
 impl Default for Guard {
     fn default() -> Self {
-        Guard { body: -1, safe: Vec3::ZERO, d: DVec3::ZERO, age: KEEP, hold: 0, count: 0, wedge: 0, last: None }
+        Guard { body: -1, safe: Vec3::ZERO, d: DVec3::ZERO, age: KEEP, hold: 0, count: 0, wedge: 0, last: None, good: None }
     }
 }
 
@@ -177,7 +178,18 @@ pub fn passed(from: DVec3, to: DVec3, solid: &impl Fn(DVec3) -> bool) -> Option<
     let n = (len / REACH_STEP).ceil() as usize;
     let at = |k: usize| from + d * (k as f64 / n as f64);
     let hit = (1..=n).find(|&k| core(at(k), solid))?;
-    Some((0..hit).rev().map(at).find(|&p| !torso(p, solid)).unwrap_or(from))
+    (0..hit).rev().map(at).find(|&p| !torso(p, solid))
+}
+
+const SHELL: [f64; 4] = [0.35, 0.9, 1.4, 1.7];
+pub const GOOD_FAR: f64 = 8.0;
+
+pub fn in_solid(foot: DVec3, solid: &impl Fn(DVec3) -> bool) -> bool {
+    core(foot, solid)
+}
+
+pub fn clear_body(foot: DVec3, solid: &impl Fn(DVec3) -> bool) -> bool {
+    !SHELL.iter().any(|&y| TORSO.iter().any(|&(x, z)| solid(foot + DVec3::new(x, y, z))))
 }
 
 pub fn rescue(foot: DVec3, vy: f64, safe_y: f64, solid: impl Fn(DVec3) -> bool) -> Option<f64> {
@@ -249,6 +261,15 @@ mod tests {
         assert!(back.x < 1.0, "{back:?}");
         assert!(passed(DVec3::new(-1.0, 10.0, 0.0), DVec3::new(0.5, 10.0, 0.0), &room).is_none());
         assert!(passed(DVec3::new(-1.0, 10.0, 0.0), DVec3::new(-0.6, 10.5, 0.0), &room).is_none());
+    }
+
+    #[test]
+    fn corps_libre_ou_dans_le_mur() {
+        let slab = |p: DVec3| p.x < 1.0 && p.y >= 1.0 && p.y < 2.0;
+        assert!(in_solid(DVec3::new(0.9, 0.0, 0.0), &slab));
+        assert!(!clear_body(DVec3::new(1.2, 0.0, 0.0), &slab));
+        assert!(clear_body(DVec3::new(1.35, 0.0, 0.0), &slab));
+        assert!(passed(DVec3::new(0.9, 0.0, 0.0), DVec3::new(0.85, 0.0, 0.0), &slab).is_none());
     }
 
     #[test]

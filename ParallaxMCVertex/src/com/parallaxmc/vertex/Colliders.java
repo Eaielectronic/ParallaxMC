@@ -93,7 +93,8 @@ public final class Colliders {
     }
 
     public void colliders(SimWorld sw, Rider v, Player p, List<double[]> changes) {
-        if (v.sweepAt >= 0 && Bukkit.getCurrentTick() >= v.sweepAt) {
+        boolean sweep = v.sweepAt >= 0 && Bukkit.getCurrentTick() >= v.sweepAt;
+        if (sweep) {
             v.sweepAt = -1;
             boolean[] touched = new boolean[v.vehicle.length];
             if (changes != null) {
@@ -145,8 +146,9 @@ public final class Colliders {
             } else {
                 VecDeltaCodec cd = v.slotCodec[i];
                 Vec3 at = new Vec3(vx, vy, vz);
-                boolean still = cd != null && cd.encodeX(at) == 0 && cd.encodeY(at) == 0 && cd.encodeZ(at) == 0;
-                Packet<ClientGamePacketListener> m = cd == null || still ? null : Net.move(cd, v.vehicle[i], at);
+                boolean absolute = sweep || v.gotSize[i] != size;
+                boolean still = !absolute && cd != null && cd.encodeX(at) == 0 && cd.encodeY(at) == 0 && cd.encodeZ(at) == 0;
+                Packet<ClientGamePacketListener> m = absolute || cd == null || still ? null : Net.move(cd, v.vehicle[i], at);
                 if (still) {
                     m = null;
                 } else if (m != null) {

@@ -7,6 +7,7 @@ use super::report::{Summary, cubes, slice, summarize};
 use super::scene::{self, Scene};
 
 mod bac;
+mod chute;
 mod longe;
 mod mur;
 

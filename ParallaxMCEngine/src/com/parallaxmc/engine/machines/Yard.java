@@ -332,7 +332,9 @@ public final class Yard {
         claim(s, plot);
         migrate(s);
         wipe(s, true);
+        proxies.restore(s);
         wake(s);
+        proxies.refresh(s);
     }
 
     private void migrate(Structure s) {

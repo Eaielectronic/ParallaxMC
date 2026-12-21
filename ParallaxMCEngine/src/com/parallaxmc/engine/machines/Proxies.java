@@ -67,6 +67,19 @@ final class Proxies {
     }
 
     void around(Structure s, int o, int cx, int cy, int cz, int r) {
+        around(s, o, cx, cy, cz, r, true);
+    }
+
+    void restore(Structure s) {
+        if (!s.anyOrient()) {
+            return;
+        }
+        for (int i = 0; i < s.n; i++) {
+            around(s, s.o(i), s.vx[i], s.vy[i], s.vz[i], 1, false);
+        }
+    }
+
+    private void around(Structure s, int o, int cx, int cy, int cz, int r, boolean notify) {
         ServerLevel level = yard.level(s);
         Long2IntOpenHashMap cells = s.cells();
         LongOpenHashSet set = byPlot.computeIfAbsent(s.plot, k -> new LongOpenHashSet());
@@ -79,7 +92,7 @@ final class Proxies {
                     }
                     BlockPos p = Plots.cell(s.plot, o, x, y, z);
                     if (level.getBlockState(p).isAir()) {
-                        level.setBlock(p, s.states[i].isSignalSource() ? Blocks.TARGET.defaultBlockState() : s.states[i].is(Blocks.OBSIDIAN) ? Blocks.OBSIDIAN.defaultBlockState() : Blocks.BARRIER.defaultBlockState(), s.states[i].isSignalSource() ? 3 : 2 | 16);
+                        level.setBlock(p, s.states[i].isSignalSource() ? Blocks.TARGET.defaultBlockState() : s.states[i].is(Blocks.OBSIDIAN) ? Blocks.OBSIDIAN.defaultBlockState() : Blocks.BARRIER.defaultBlockState(), notify && s.states[i].isSignalSource() ? 3 : 2 | 16);
                         set.add(p.asLong());
                     }
                 }
