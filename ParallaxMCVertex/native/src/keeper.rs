@@ -37,20 +37,8 @@ fn nearest_clear(near: &[Solid], body: Pill, foot: DVec3, terrain: &impl Fn(DVec
 }
 
 impl Vertex {
-    pub(crate) fn solid_of<'a>(&'a self, b: &Body, pose: (DVec3, Quat)) -> Solid<'a> {
-        Solid { shell: &self.shells[&b.id], table: &self.shapes, frame: crate::lego::Frame::new(pose.0, pose.1, b.proto.com) }
-    }
-
     pub(crate) fn course(&self, world: &World, foot: DVec3, height: f64, path: DVec3) -> DVec3 {
-        let near: Vec<Solid> = world
-            .order
-            .iter()
-            .map(|id| &world.bodies[id])
-            .filter(|b| b.tier == 0 && self.shells.contains_key(&b.id))
-            .map(|b| (b, self.poses.now(world, b)))
-            .filter(|(b, pose)| foot.distance(pose.0) < b.radius as f64 + path.length() + NEAR)
-            .map(|(b, pose)| self.solid_of(b, pose))
-            .collect();
+        let (_, near) = self.nearby(world, foot, path.length() + NEAR);
         let end = contact::slide(&near, Pill::player(height, INSET, crate::lego::player::STEP), foot, path).0 - foot;
         DVec3::new(end.x, 0.0, end.z)
     }
@@ -85,19 +73,9 @@ impl Vertex {
     fn keep(&self, world: &World, p: &Player) -> (Vec<(i32, DVec3)>, Option<DVec3>) {
         let pos = p.pos + p.ahead(false) + p.pushed();
         let height = p.height();
-        let mut ids: Vec<i32> = Vec::new();
-        let mut near: Vec<Solid> = Vec::new();
-        let mut speed = 0.0f64;
-        for id in world.order.iter() {
-            let b = &world.bodies[id];
-            let pose = self.poses.now(world, b);
-            if b.tier != 0 || pos.distance(pose.0) > b.radius as f64 + NEAR {
-                continue;
-            }
-            speed = speed.max(world.lanes[b.lane].bodies[b.handle].velocity_at_point(world.to_local(pos)).length() as f64 * 0.05);
-            ids.push(*id);
-            near.push(self.solid_of(b, pose));
-        }
+        let (bodies, near) = self.nearby(world, pos, NEAR);
+        let ids: Vec<i32> = bodies.iter().map(|b| b.id).collect();
+        let speed = bodies.iter().map(|b| self.speed_at(world, b, pos).length() as f64 * 0.05).fold(0.0, f64::max);
         let spots_at = |w: DVec3| ids.iter().zip(&near).map(|(id, s)| (*id, s.frame.local(w))).collect::<Vec<_>>();
         let late = speed * (p.lag + 2) as f64;
         let core = Pill::player(height, INSET + late.min(SIDE_MOVING), LOW + late.min(LOW_MOVING));
@@ -106,7 +84,7 @@ impl Vertex {
         if crossed.is_none() && !contact::overlaps(&near, core, pos) {
             return (spots_at(pos), None);
         }
-        let terrain = |f: DVec3| [0.3, 1.0, height - 0.1].iter().any(|h| world.class_at(f + DVec3::new(0.0, *h, 0.0)) == terrain::SOLID);
+        let terrain = |f: DVec3| self.in_ground(world, f, height);
         let full = Pill::player(height, -SKIN, -SKIN);
         let own = ids.iter().position(|id| *id == p.carrier);
         let start = crossed.or(own).and_then(|k| starts[k]).or_else(|| starts.iter().flatten().next().copied());

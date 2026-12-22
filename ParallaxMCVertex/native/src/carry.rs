@@ -146,7 +146,7 @@ impl Vertex {
             if p.carry_now.is_none() {
                 p.trail.clear();
             }
-            let seen = crate::lego::ride::Seen { y: p.pos.y + p.d.y * p.stale as f64, on_ground: p.on_ground, vy: p.vel.y };
+            let seen = crate::lego::ride::Seen { y: p.pos.y, on_ground: p.on_ground, vy: p.vel.y, fresh: p.stale == 0 };
             p.ride.calm(p.clear);
             p.ride.jumping(p.keys & KEY_JUMP != 0);
             let carry = p.carry_now.map(|mut c| {
@@ -176,19 +176,17 @@ impl Vertex {
                 let sup = p.lift_now.map_or("-".to_string(), |u| format!("top={:.3} rise={:?} under={:?}", u.top, u.rise, u.under));
                 let car = p.carry_now.map_or("-".to_string(), |c| format!("{:?}", c));
                 let pu = p.push_now.map_or("-".to_string(), |(v, c)| format!("({:.3},{:.3},{:.3})c{}", v.x, v.y, v.z, c as u8));
-                parallaxmc_engine::diag::line(format!("P {} p={} pos=({:.4},{:.4},{:.4}) vel=({:.4},{:.4},{:.4}) g={} air={} car={} d=({:.4},{:.4},{:.4}) lag={} fl={} push={} sup={} carry={} attend={} out=[place={:?} shift=({:.3},{:.3},{:.3}) push=({:.3},{:.3},{:.3}) grav={:.3} glisse={} calme={} libre={} derive={:.3}]", world.tick, pid, p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.on_ground as u8, p.airborne as u8, p.carrier, p.d.x, p.d.y, p.d.z, p.lag, p.flags, pu, sup, car, p.keeper.waiting.is_some() as u8, o.place, o.shift.x, o.shift.y, o.shift.z, o.push.x, o.push.y, o.push.z, o.gravity, o.slide as u8, p.calm_ticks, p.clear as u8, p.drift));
+                parallaxmc_engine::diag::line(format!("P {} p={} pos=({:.4},{:.4},{:.4}) vel=({:.4},{:.4},{:.4}) g={} air={} car={} d=({:.4},{:.4},{:.4}) lag={} fl={} push={} sup={} carry={} attend={} out=[shift=({:.3},{:.3},{:.3}) push=({:.3},{:.3},{:.3}) grav={:.3} glisse={} calme={} libre={} derive={:.3}]", world.tick, pid, p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.on_ground as u8, p.airborne as u8, p.carrier, p.d.x, p.d.y, p.d.z, p.lag, p.flags, pu, sup, car, p.keeper.waiting.is_some() as u8, o.shift.x, o.shift.y, o.shift.z, o.push.x, o.push.y, o.push.z, o.gravity, o.slide as u8, p.calm_ticks, p.clear as u8, p.drift));
             }
-            if holding && o.place.is_none() {
+            if holding {
                 o.gravity = 0.0;
             }
+            p.ride.confirm(&o);
             if o.idle() && !holding {
                 continue;
             }
             let s = world.out.begin(OUT_RIDE);
             world.out.i32(*pid);
-            world.out.u8(o.place.is_some() as u8);
-            world.out.f64(o.place.unwrap_or(0.0));
-            world.out.f64(o.place_vy);
             world.out.f64(o.shift.x);
             world.out.f64(o.shift.y);
             world.out.f64(o.shift.z);

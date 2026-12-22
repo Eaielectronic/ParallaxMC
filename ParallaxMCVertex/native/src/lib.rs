@@ -8,6 +8,7 @@ mod keeper;
 mod pose;
 mod push;
 mod rider;
+mod scene;
 mod slope;
 mod support;
 #[cfg(test)]
@@ -96,7 +97,6 @@ impl Vertex {
             vel: DVec3::ZERO,
             box_cache: None,
             vel_s: DVec3::ZERO,
-            last_rise: (0.0, 99),
             lego: HashMap::new(),
             ride: lego::ride::Ride::default(),
             carry_now: None,

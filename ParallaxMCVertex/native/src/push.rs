@@ -19,32 +19,16 @@ struct Shove {
 }
 
 impl Vertex {
-    fn in_ground(&self, world: &World, foot: DVec3, height: f64) -> bool {
-        [0.12, height * 0.5, height - 0.05].iter().any(|dy| {
-            [(-0.2, -0.2), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2), (0.0, 0.0)].iter().any(|(dx, dz)| world.class_at(foot + DVec3::new(*dx, *dy, *dz)) == terrain::SOLID)
-        })
-    }
-
     fn shove(&self, world: &World, p: &Player, base: DVec3) -> Option<Shove> {
         let height = p.height();
-        let around: Vec<(&Body, Solid)> = world
-            .order
-            .iter()
-            .map(|id| &world.bodies[id])
-            .filter(|b| b.tier == 0)
-            .map(|b| (b, self.poses.now(world, b)))
-            .filter(|(b, pose)| base.distance(pose.0) < b.radius as f64 + NEAR + OUT)
-            .map(|(b, pose)| (b, self.solid_of(b, pose)))
-            .collect();
-        let near: Vec<Solid> = around.iter().map(|(_, s)| *s).collect();
-        let (movers, still): (Vec<_>, Vec<_>) = around.iter().partition(|(b, _)| b.id != p.carrier && self.poses.moving(b));
-        let still: Vec<Solid> = still.into_iter().map(|(_, s)| s).collect();
-        let speed_of = |b: &Body| world.lanes[b.lane].bodies[b.handle].velocity_at_point(world.to_local(base + DVec3::Y * height * 0.5));
-        let hit = movers.iter().find(|(b, s)| {
+        let (bodies, near) = self.nearby(world, base, NEAR + OUT);
+        let pushes = |b: &Body| b.id != p.carrier && self.poses.moving(b);
+        let speed_of = |b: &Body| self.speed_at(world, b, base + DVec3::Y * height * 0.5);
+        let still: Vec<Solid> = bodies.iter().zip(&near).filter(|(b, _)| !pushes(b)).map(|(_, s)| *s).collect();
+        let (b, mover) = bodies.iter().zip(&near).filter(|(b, _)| pushes(b)).find(|(b, s)| {
             let late = speed_of(b).length() as f64 * 0.05 * (p.lag + 1) as f64;
             s.overlaps(Pill::player(height, TOUCH + late.min(LATE), LOW), base)
-        });
-        let (b, mover) = hit?;
+        })?;
         let speed = speed_of(b);
         let full = Pill::player(height, -SKIN, -SKIN);
         let core = Pill::player(height, TOUCH + LATE, LOW);

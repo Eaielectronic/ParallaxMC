@@ -28,7 +28,6 @@ fn spot(p: &DVec3, z: f32) -> Spot {
 #[derive(Clone, Copy, Debug)]
 enum Act {
     Shift(DVec3),
-    PlaceY(DVec3, f64, f64),
     Setback(DVec3),
     Push(DVec3),
     Gravity(f64),
@@ -471,13 +470,6 @@ impl Sim {
                         self.client.pos += d;
                         jump = jump.max(d.length());
                     }
-                    Act::PlaceY(d, y, vy) => {
-                        self.client.pos.x += d.x;
-                        self.client.pos.z += d.z;
-                        jump = jump.max((self.client.pos.y - y).abs());
-                        self.client.pos.y = y;
-                        self.client.vel.y = vy;
-                    }
                     Act::Setback(at) => {
                         self.client.pos = at;
                         self.client.vel = DVec3::ZERO;
@@ -486,7 +478,7 @@ impl Sim {
                     Act::Push(v) => self.client.vel += v,
                     Act::Gravity(g) => self.client.gravity = g,
                     Act::Slide(on) => {
-                        self.client.friction_mod = if on { crate::lego::ride::FRICTION_SLIDE } else { 1.0 };
+                        self.client.friction_mod = if on { 0.0 } else { 1.0 };
                         self.client.air_mod = if on { crate::lego::ride::AIR_SLIDE } else { 1.0 };
                     }
                 }
@@ -633,9 +625,6 @@ impl Sim {
                     if rd.i32().unwrap() != PID {
                         continue;
                     }
-                    let placed = rd.u8().unwrap() != 0;
-                    let y = rd.f64().unwrap();
-                    let vy = rd.f64().unwrap();
                     let sh = DVec3::new(rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap());
                     let pu = DVec3::new(rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap());
                     let g = rd.f64().unwrap();
@@ -648,9 +637,7 @@ impl Sim {
                         self.java.gravity_sent = g;
                         ride.push(Act::Gravity(g));
                     }
-                    if placed {
-                        ride.push(Act::PlaceY(DVec3::new(sh.x, 0.0, sh.z), y, vy));
-                    } else if sh.length_squared() > 1e-12 {
+                    if sh.length_squared() > 1e-12 {
                         ride.push(Act::Shift(sh));
                     }
                     if pu.length_squared() > 1e-12 {
@@ -685,12 +672,14 @@ impl Sim {
         self.e.layer.players[&PID].boxes.near(self.client.pos, 0.6, &[])
     }
 
-    pub fn setbacks(&self) -> u32 {
-        self.setbacks
+    pub fn state(&self) -> String {
+        let p = &self.e.layer.players[&PID];
+        let v = |a: DVec3| format!("({:+.3} {:+.3} {:+.3})", a.x, a.y, a.z);
+        format!("porteur {} air {} lag {} porté {} avance {} poussé {} appui {:?} attend {} tenue {} pente {} mur {}", p.carrier, p.airborne as u8, p.lag, v(p.d), v(p.ahead(true)), v(p.pushed()), p.lift_now.map(|s| s.top), p.keeper.waiting.is_some() as u8, v(p.hold_v), v(p.steep_now), v(p.brace_now))
     }
 
-    pub fn janitor_stats(&self) -> (u32, u32) {
-        (self.java.sweeps, self.java.parked)
+    pub fn setbacks(&self) -> u32 {
+        self.setbacks
     }
 
     pub fn run(&mut self, ticks: u32, driver: &Driver) {

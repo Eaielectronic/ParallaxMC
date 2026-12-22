@@ -109,6 +109,7 @@ impl Vertex {
             p.boxes.resize(k);
             p.boxes.lag = self.cfg.box_lag;
             p.boxes.foot = Some(foot);
+            p.boxes.ground = ground;
             let total = cands.len();
             p.boxes.assign(&mut cands, &mut changes);
             if parallaxmc_engine::diag::on() && (total > k || !changes.is_empty()) {

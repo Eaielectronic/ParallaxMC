@@ -1,51 +1,17 @@
+use crate::contact::{self, Pill};
 use crate::prelude::*;
 
+const LOW: f64 = 0.65;
+const HIGH: f64 = 1.75;
+const GAP: f64 = 0.1;
+const GAP_STEP: f64 = 0.01;
+const GAP_STEPS: i32 = 30;
+
+pub(crate) fn chest(gap: f64) -> Pill {
+    Pill { side: 0.3 + gap, low: LOW, high: HIGH }
+}
+
 impl Vertex {
-    pub(crate) fn brace_free(&self, world: &World, b: &Body, foot: DVec3) -> bool {
-        let (bp, bq) = self.poses.now(world, b);
-        let inv = bq.inverse();
-        for dy in [BRACE_LOW, 1.2, 1.75] {
-            for dx in [-0.3f64, 0.0, 0.3] {
-                for dz in [-0.3f64, 0.0, 0.3] {
-                    let w = foot + DVec3::new(dx + dx.signum() * BRACE_GAP, dy as f64, dz + dz.signum() * BRACE_GAP);
-                    if self.shells[&b.id].solid(&self.shapes, inv * (w - bp).as_vec3() + b.proto.com) {
-                        return false;
-                    }
-                }
-            }
-        }
-        true
-    }
-
-    pub(crate) fn brace_move(&self, world: &World, b: &Body, from: DVec3, m: DVec3) -> DVec3 {
-        let mut at = from;
-        let mut out = DVec3::ZERO;
-        let order = if m.x.abs() >= m.z.abs() { [0usize, 2] } else { [2usize, 0] };
-        for axis in order {
-            let step = if axis == 0 { DVec3::new(m.x, 0.0, 0.0) } else { DVec3::new(0.0, 0.0, m.z) };
-            if step.length_squared() < 1e-12 {
-                continue;
-            }
-            if self.brace_free(world, b, at + step) {
-                at += step;
-                out += step;
-                continue;
-            }
-            let (mut lo, mut hi) = (0.0f64, 1.0f64);
-            for _ in 0..10 {
-                let mid = (lo + hi) * 0.5;
-                if self.brace_free(world, b, at + step * mid) {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            at += step * lo;
-            out += step * lo;
-        }
-        out
-    }
-
     pub(crate) fn emit_brace(&mut self, world: &mut World) {
         let pids: Vec<i32> = self.players.keys().copied().collect();
         for pid in pids {
@@ -67,20 +33,11 @@ impl Vertex {
             let rel: DVec3 = p.u_hist.iter().rev().take(lag.saturating_sub(1)).copied().sum();
             let foot = p.pos + p.ahead(true) + rel + p.d;
             let Some(b) = world.bodies.get(&carrier) else { continue };
-            let mut ok = free;
-            if self.brace_free(world, b, foot) {
-                ok = self.brace_move(world, b, foot, free);
-            } else {
-                for axis in [0usize, 2] {
-                    let unit = if axis == 0 { DVec3::X } else { DVec3::Z };
-                    for sgn in [1.0f64, -1.0] {
-                        let dir = unit * sgn;
-                        if ok.dot(dir) > 0.0 && !self.brace_free(world, b, foot + dir * 0.05) {
-                            ok -= dir * ok.dot(dir);
-                        }
-                    }
-                }
-            }
+            let solid = self.solid_of(world, b);
+            let ok = match (0..=GAP_STEPS).map(|k| chest(GAP - GAP_STEP * k as f64)).find(|c| !solid.overlaps(*c, foot)) {
+                Some(body) => (contact::slide(&[solid], body, foot, free).0 - foot) * DVec3::new(1.0, 0.0, 1.0),
+                None => free,
+            };
             let mut push = ok - free;
             if push.length_squared() < 1e-8 || !moving {
                 push = DVec3::ZERO;

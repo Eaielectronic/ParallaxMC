@@ -279,12 +279,11 @@ public final class SimWorld {
                 }
                 case OUT_RIDE -> {
                     int pid = out.get(ValueLayout.JAVA_INT_UNALIGNED, q);
-                    double[] r = new double[11];
-                    r[0] = out.get(ValueLayout.JAVA_BYTE, q + 4);
-                    for (int k = 0; k < 9; k++) {
-                        r[k + 1] = out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 5 + k * 8L);
+                    double[] r = new double[8];
+                    for (int k = 0; k < 7; k++) {
+                        r[k] = out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 4 + k * 8L);
                     }
-                    r[10] = out.get(ValueLayout.JAVA_BYTE, q + 77);
+                    r[7] = out.get(ValueLayout.JAVA_BYTE, q + 60);
                     rides.put(pid, r);
                 }
                 case OUT_SETBACK -> setbacks.put(out.get(ValueLayout.JAVA_INT_UNALIGNED, q), new double[] {out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 4), out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 12), out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 20)});

@@ -2,38 +2,7 @@ use crate::prelude::*;
 
 impl Vertex {
     pub fn face_under(&self, world: &World, b: &Body, foot: DVec3) -> Option<(Vec3, f64)> {
-        let (bp, bq) = self.poses.now(world, b);
-        let inv = bq.inverse();
-        let com = b.proto.com;
-        let local = |w: DVec3| inv * (w - bp).as_vec3() + com;
-        let solid = |l: Vec3| self.shells[&b.id].solid(&self.shapes, l);
-        let top = foot + DVec3::new(0.0, STEEP_ABOVE, 0.0);
-        if solid(local(top)) {
-            return None;
-        }
-        let n = ((STEEP_ABOVE + STEEP_BELOW) / STEEP_STEP) as usize;
-        let mut prev = local(top);
-        for i in 1..=n {
-            let w = top - DVec3::new(0.0, i as f64 * STEEP_STEP, 0.0);
-            let l = local(w);
-            if solid(l) {
-                let d = l - prev;
-                let mut best: Option<(usize, f32)> = None;
-                for a in 0..3 {
-                    let mut q = prev;
-                    q[a] = l[a];
-                    if solid(q) && best.is_none_or(|(_, m)| d[a].abs() > m) {
-                        best = Some((a, d[a].abs()));
-                    }
-                }
-                let a = best.map_or_else(|| (0..3).max_by(|x, y| d[*x].abs().total_cmp(&d[*y].abs())).unwrap(), |(a, _)| a);
-                let mut e = Vec3::ZERO;
-                e[a] = -d[a].signum();
-                return Some((bq * e, w.y + STEEP_STEP * 0.5));
-            }
-            prev = l;
-        }
-        None
+        crate::scene::face_below(&self.solid_of(world, b), foot + DVec3::Y * STEEP_ABOVE, STEEP_ABOVE + STEEP_BELOW)
     }
 
     pub fn slope_under(&self, world: &World, b: &Body, foot: DVec3) -> Option<(Vec3, f64)> {
@@ -154,7 +123,7 @@ impl Vertex {
                     let q = self.poses.now(world, b).1;
                     let level = [Vec3::X, Vec3::Y, Vec3::Z].iter().any(|a| (q * *a).y.abs() >= SLIDE_LEVEL);
                     tested = true;
-                    clear = level && self.brace_free(world, b, foot) && [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z].iter().all(|u| self.brace_free(world, b, foot + *u * gap));
+                    clear = level && !self.solid_of(world, b).overlaps(crate::brace::chest(gap), foot);
                 }
             let drift = {
                 let n = p.trail.len();

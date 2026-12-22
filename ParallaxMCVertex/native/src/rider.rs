@@ -20,8 +20,6 @@ pub const KEY_JUMP: u8 = 64;
 pub(crate) const RAMP_GRAVITY: f64 = 1.2;
 pub(crate) const MAX_RAMP_GRAVITY: f64 = 0.2;
 pub(crate) const GRAVITY_STEP: f64 = 0.005;
-pub(crate) const BRACE_LOW: f32 = 0.65;
-pub(crate) const BRACE_GAP: f64 = 0.1;
 
 pub struct Player {
     pub pos: DVec3,
@@ -41,7 +39,6 @@ pub struct Player {
     pub vel: DVec3,
     pub box_cache: Option<(DVec3, u8)>,
     pub vel_s: DVec3,
-    pub last_rise: (f64, u32),
     pub lego: HashMap<i32, crate::lego::Lego>,
     pub ride: crate::lego::ride::Ride,
     pub carry_now: Option<crate::lego::ride::Carried>,
@@ -84,7 +81,6 @@ pub(crate) const SLIDE_REST: f64 = 0.1;
 pub(crate) const STEEP_SINK: f64 = 0.9;
 pub(crate) const STEEP_ABOVE: f64 = 1.0;
 pub(crate) const STEEP_BELOW: f64 = 0.9;
-pub(crate) const STEEP_STEP: f64 = 1.0 / 32.0;
 pub(crate) const STEEP_NEAR: f64 = 0.35;
 pub(crate) const STEEP_SIDE: f64 = 0.28;
 pub(crate) const STEEP_LEAD: f64 = 2.0;
@@ -98,7 +94,7 @@ pub(crate) const HOLD_RESET: f64 = 0.8;
 pub(crate) const HOLD_MOVING: f64 = 0.01;
 pub(crate) const FALL_SPARE: usize = 4;
 pub(crate) const CALM_TICKS: u32 = 8;
-pub(crate) const CLEAR_GAP: f64 = 0.15;
+pub(crate) const CLEAR_GAP: f64 = 0.25;
 pub(crate) const CLEAR_MISS: u32 = 3;
 pub(crate) const STALE_MAX: usize = 3;
 pub(crate) const DRIFT_TICKS: usize = 10;

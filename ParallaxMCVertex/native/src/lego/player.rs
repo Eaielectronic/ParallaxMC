@@ -94,6 +94,7 @@ pub fn offer(cubes: &[Cube], view: &View, me: &Body, body: i32, lean: bool, held
 }
 
 const PEN: f64 = 0.02;
+const ON_PATH: f64 = 0.1;
 
 fn under_foot(f: DVec3, x: f64, z: f64, top: f64, size: f64, was: Option<f64>) -> f64 {
     let h = size * 0.5;
@@ -109,7 +110,10 @@ fn under_foot(f: DVec3, x: f64, z: f64, top: f64, size: f64, was: Option<f64>) -
 pub struct Slots {
     pub lag: bool,
     pub foot: Option<DVec3>,
+    pub ground: f64,
     keys: Vec<Option<Key>>,
+    ranks: Vec<f64>,
+    leaving: Vec<bool>,
     sent: Vec<Option<Placed>>,
     want: Vec<Option<Placed>>,
     shown: Vec<Option<(Key, Placed)>>,
@@ -119,7 +123,7 @@ pub struct Slots {
 
 impl Slots {
     pub fn new(n: usize) -> Slots {
-        Slots { lag: true, foot: None, keys: vec![None; n], sent: vec![None; n], want: vec![None; n], shown: vec![None; n], stats: [0; 6], earlier: parallaxmc_engine::fast::FastMap::default() }
+        Slots { lag: true, foot: None, ground: f64::MIN, keys: vec![None; n], ranks: vec![0.0; n], leaving: vec![false; n], sent: vec![None; n], want: vec![None; n], shown: vec![None; n], stats: [0; 6], earlier: parallaxmc_engine::fast::FastMap::default() }
     }
 
     pub fn len(&self) -> usize {
@@ -128,6 +132,8 @@ impl Slots {
 
     pub fn resize(&mut self, n: usize) {
         self.keys.resize(n, None);
+        self.ranks.resize(n, 0.0);
+        self.leaving.resize(n, false);
         self.sent.resize(n, None);
         self.want.resize(n, None);
         self.shown.resize(n, None);
@@ -180,9 +186,22 @@ impl Slots {
         self.flush(changes);
     }
 
+    fn linger(&mut self, cands: &mut Vec<Cand>) {
+        let wanted: std::collections::HashSet<Key> = cands.iter().map(|c| c.key).collect();
+        let floor = self.ground + PEN;
+        for s in 0..self.keys.len() {
+            let stays = self.keys[s].zip(self.sent[s]).filter(|(k, (p, z))| !self.leaving[s] && self.ranks[s] < ON_PATH && !wanted.contains(k) && p.y + *z as f64 <= floor);
+            if let Some((key, (pos, size))) = stays {
+                cands.push(Cand { rank: self.ranks[s], key, pos, size });
+            }
+            self.leaving[s] = stays.is_some();
+        }
+    }
+
     pub fn assign(&mut self, cands: &mut Vec<Cand>, changes: &mut Vec<(usize, Option<Placed>)>) {
         let n = self.keys.len();
         let before: Vec<Option<(Key, Option<Placed>)>> = (0..n).map(|s| self.keys[s].map(|k| (k, self.sent[s]))).collect();
+        self.linger(cands);
         cands.sort_unstable_by(|a, b| a.rank.total_cmp(&b.rank));
         cands.truncate(n);
         let mut by_key: parallaxmc_engine::fast::FastMap<Key, usize> = parallaxmc_engine::fast::FastMap::with_capacity_and_hasher(cands.len(), Default::default());
@@ -197,6 +216,7 @@ impl Slots {
                     Some(&i) => {
                         taken[i] = true;
                         self.want[s] = Some((cands[i].pos, cands[i].size));
+                        self.ranks[s] = cands[i].rank;
                     }
                     None => self.keys[s] = None,
                 }
@@ -218,6 +238,7 @@ impl Slots {
                 && !taken[i] {
                     taken[i] = true;
                     self.keys[s] = Some(cands[i].key);
+                    self.ranks[s] = cands[i].rank;
                     self.want[s] = Some((cands[i].pos, cands[i].size));
                 }
         }
@@ -229,6 +250,7 @@ impl Slots {
             }
             let Some(s) = free.pop() else { break };
             self.keys[s] = Some(c.key);
+            self.ranks[s] = c.rank;
             self.want[s] = Some((c.pos, c.size));
         }
         for s in 0..n {

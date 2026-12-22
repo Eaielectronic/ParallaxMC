@@ -293,6 +293,7 @@ fn ride_seul() {
         c.on_ground = true;
         let mut up: std::collections::VecDeque<(f64, bool)> = std::collections::VecDeque::new();
         let mut down: std::collections::VecDeque<(f64, crate::lego::ride::Order)> = std::collections::VecDeque::new();
+        let mut last_y = c.pos.y;
         let mut h = 10.0f64;
         let mut worst = 0.0f64;
         let mut air = 0;
@@ -301,7 +302,8 @@ fn ride_seul() {
             h += v;
             up.push_back((c.pos.y, c.on_ground));
             let seen = if up.len() > l { up.pop_front().unwrap() } else { *up.front().unwrap() };
-            let o = ride.step(Seen { y: seen.0, on_ground: seen.1, vy: 0.0 }, Some(Carried { body: 1, d: DVec3::new(0.0, v, 0.0), airborne: false }), None, Some(crate::lego::player::Support { top: h, rise: Some(v), under: Some(h) }), 2 * l + 1);
+            let before = std::mem::replace(&mut last_y, seen.0);
+            let o = ride.step(Seen { y: seen.0, on_ground: seen.1, vy: seen.0 - before, fresh: true }, Some(Carried { body: 1, d: DVec3::new(0.0, v, 0.0), airborne: false }), None, Some(crate::lego::player::Support { top: h, rise: Some(v), under: Some(h) }), 2 * l + 1);
             down.push_back((h, o));
             if down.len() > l {
                 let (hh, o) = down.pop_front().unwrap();
@@ -418,12 +420,67 @@ fn wander(lo: [f64; 2], hi: [f64; 2], seed: u32) -> Driver {
     })
 }
 
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    ticks: usize,
+    pen: usize,
+    jumps: usize,
+    through: usize,
+    off: usize,
+    runs: usize,
+}
+
+const START: u32 = 40;
+
+fn stroll(mk: fn() -> Scene, area: ([f64; 2], [f64; 2], f64), motion: Option<Motion>, lat: usize, seed: u32) -> Tally {
+    let (lo, hi, top) = area;
+    let mut setup = Setup::new(mk(), Quat::IDENTITY);
+    let ends = setup.scene.voxels.iter().fold([0i32; 2], |m, (v, _)| [m[0].max(v.x + 1), m[1].max(v.z + 1)]);
+    setup.motion = motion.map(|m| -> Motion {
+        Box::new(move |t| {
+            let (lin, ang) = m(t);
+            let k = (t as f32 / START as f32).min(1.0);
+            (lin.map(|v| v * k), ang.map(|v| v * k))
+        })
+    });
+    setup.link = Link::server(lat);
+    setup.link.lag_error = (seed % 3) as i32 - 1;
+    let mut sim = Sim::new(setup);
+    sim.run(20, &idle());
+    sim.log.clear();
+    let drv = wander(lo, hi, seed * 1009 + lat as u32 * 7);
+    let mut t = Tally { runs: 1, ..Default::default() };
+    for _ in 0..20 {
+        sim.run(20, &drv);
+        if sim.log.last().unwrap().local.y < top - 0.7 {
+            let k = sim.log.iter().position(|s| s.local.y < top - 0.25).unwrap();
+            let at = sim.log[k].local;
+            let inside = at.x > 0.0 && at.x < ends[0] as f64 && at.z > 0.0 && at.z < ends[1] as f64;
+            t.through = inside as usize;
+            t.off = !inside as usize;
+            if std::env::var("CHUTES").is_ok() {
+                let path: Vec<String> = sim.log[k.saturating_sub(4)..(k + 3).min(sim.log.len())].iter().map(|s| format!("({:.2} {:.2} {:.2})", s.local.x, s.local.y, s.local.z)).collect();
+                println!("CHUTE {} {} ping {} graine {seed} tick {k} {}", if inside { "travers" } else { "bord" }, mk().name, lat, path.join(" "));
+            }
+            break;
+        }
+    }
+    let on = sim.log.iter().take_while(|s| s.local.y >= top - 0.7);
+    for s in on {
+        t.ticks += 1;
+        t.pen += (s.pen >= 0.1) as usize;
+        t.jumps += (s.jump > 0.2) as usize;
+    }
+    t
+}
+
 #[test]
 fn connecte() {
-    let ticks: u32 = std::env::var("LEGO_DUREE").ok().and_then(|v| v.parse().ok()).unwrap_or(2400);
-    let only = std::env::var("LEGO_ONLY").unwrap_or_default();
-    let scenes: Vec<(fn() -> Scene, [f64; 2], [f64; 2], f64)> = vec![(scene::deck, [1.5, 1.5], [13.5, 13.5], 1.0), (scene::boat, [1.45, 0.8], [3.55, 10.2], 2.0), (scene::fences, [0.8, 0.8], [8.2, 8.2], 1.0)];
-    let motions: Vec<(&str, fn() -> Option<Motion>)> = vec![
+    const SEEDS: u32 = 12;
+    const THREADS: usize = 6;
+    type Place = (fn() -> Scene, ([f64; 2], [f64; 2], f64));
+    let scenes: [Place; 3] = [(scene::deck, ([1.5, 1.5], [13.5, 13.5], 1.0)), (scene::boat, ([1.45, 0.8], [3.55, 10.2], 2.0)), (scene::fences, ([0.8, 0.8], [8.2, 8.2], 1.0))];
+    let motions: [(&str, fn() -> Option<Motion>); 6] = [
         ("fixe", || None),
         ("bateau", || Some(boat_motion())),
         ("tourne", || Some(Box::new(|_| ([0.0; 3], [0.0, 0.2, 0.0])))),
@@ -431,46 +488,49 @@ fn connecte() {
         ("voiture", || Some(car_motion())),
         ("volant", || Some(flyer_motion())),
     ];
-    let mut worst = 0usize;
-    for (mk, lo, hi, top) in scenes.iter() {
-        for (mn, m) in motions.iter() {
+    let mut jobs = Vec::new();
+    for m in 0..motions.len() {
+        for s in 0..scenes.len() {
             for lat in [1usize, 3] {
-                for err in [0i32, -1, 1] {
-                    let name = format!("{} · {} · ping {} · écart {:+}", mk().name, mn, lat * 100, err);
-                    if !only.is_empty() && !name.contains(&only) {
-                        continue;
-                    }
-                    let mut setup = Setup::new(mk(), Quat::IDENTITY);
-                    setup.motion = m();
-                    setup.link = Link::server(lat);
-                    setup.link.lag_error = err;
-                    let mut sim = Sim::new(setup);
-                    sim.run(20, &idle());
-                    sim.log.clear();
-                    let drv = wander(*lo, *hi, lat as u32 * 7 + (err + 1) as u32);
-                    sim.run(ticks, &drv);
-                    let mut line = format!("{name:<42}");
-                    let mut bad = 0usize;
-                    for (wi, w) in sim.log.chunks(600).enumerate() {
-                        let forced = w.iter().filter(|s| s.forced).count();
-                        let pen = w.iter().filter(|s| s.pen >= 0.1).count();
-                        let jumps = w.iter().filter(|s| s.jump > 0.2).count();
-                        let fell = w.iter().filter(|s| s.local.y < top - 0.7).count();
-                        let ghosts = w.iter().map(|s| s.ghosts).max().unwrap_or(0);
-                        let churn = w.iter().map(|s| s.churn).sum::<usize>() / w.len().max(1);
-                        let saved = w.iter().filter(|s| s.acts.contains("PlaceY")).count();
-                        bad += forced + pen + jumps + fell + ghosts;
-                        line.push_str(&format!(" | {}:{}f {}p {}s {}c {}r {}g ~{}", wi, forced, pen, jumps, fell, saved, ghosts, churn));
-                    }
-                    let (sweeps, parked) = sim.janitor_stats();
-                    println!("{line} | ménage {sweeps}×, {parked} retirées");
-                    worst = worst.max(bad);
-                }
+                jobs.extend((0..SEEDS).map(|seed| (m, s, lat, seed)));
             }
         }
     }
-    println!("légende par tranche de 30 s : f accroupi forcé · p pénétration ≥ 0,1 · s correction > 0,2 · c chute sous le pont · r remontée par le serveur · g boîtes désaccordées · ~ changements de boîtes par tick");
-    let _ = worst;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let sums = std::sync::Mutex::new(std::collections::BTreeMap::<(usize, usize, usize), Tally>::new());
+    std::thread::scope(|sc| {
+        for _ in 0..THREADS {
+            sc.spawn(|| {
+                while let Some(&(m, s, lat, seed)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let t = stroll(scenes[s].0, scenes[s].1, motions[m].1(), lat, seed);
+                    let mut all = sums.lock().unwrap();
+                    let sum = all.entry((m, s, lat)).or_default();
+                    sum.ticks += t.ticks;
+                    sum.pen += t.pen;
+                    sum.jumps += t.jumps;
+                    sum.through += t.through;
+                    sum.off += t.off;
+                    sum.runs += t.runs;
+                }
+            });
+        }
+    });
+    let mut total = Tally::default();
+    let mut still = 0;
+    for ((m, s, lat), t) in sums.into_inner().unwrap() {
+        println!("{:<8} {:<8} ping {:>3} | dans un mur {:>5.2} % | corrections {:>3} | à travers le sol {:>2} | par le bord {:>2} | sur {}", motions[m].0, (scenes[s].0)().name, lat * 100, 100.0 * t.pen as f64 / t.ticks.max(1) as f64, t.jumps, t.through, t.off, t.runs);
+        total.ticks += t.ticks;
+        total.pen += t.pen;
+        total.jumps += t.jumps;
+        total.through += t.through;
+        still += if motions[m].0 == "fixe" { t.through } else { 0 };
+        total.off += t.off;
+        total.runs += t.runs;
+    }
+    let share = 100.0 * total.pen as f64 / total.ticks as f64;
+    println!("TOTAL dans un mur {share:.2} % · corrections {} · à travers le sol {} · par le bord {} · sur {}", total.jumps, total.through, total.off, total.runs);
+    assert!(still == 0, "sol traversé sur une structure immobile : {still}");
+    assert!(share < 1.6 && total.through <= 55, "dans un mur {share:.2} %, sol traversé {}", total.through);
 }
 
 #[test]
@@ -491,12 +551,18 @@ fn trace_connecte() {
         _ => None,
     };
     setup.link = Link::server(lat);
+    setup.link.lag_error = std::env::var("LEGO_ECART").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut sim = Sim::new(setup);
     sim.run(20, &idle());
     let drv = wander(lo, hi, lat as u32 * 7 + std::env::var("LEGO_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1));
     let from: u32 = std::env::var("LEGO_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let n: u32 = std::env::var("LEGO_TICKS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
-    sim.run(from + n, &drv);
+    for t in 0..from + n {
+        sim.run(1, &drv);
+        if t >= from && std::env::var_os("LEGO_ETAT").is_some() {
+            println!("t{} {}", sim.log.last().unwrap().tick, sim.state());
+        }
+    }
     for s in sim.log.iter().filter(|s| s.tick >= from) {
         println!("t{:>4} local ({:.3},{:.3},{:.3}) v ({:+.3},{:+.3},{:+.3}) sol {} forcé {} pén {:.2} saut {:.3} boîtes {} ch {} g {} | {}", s.tick, s.local.x, s.local.y, s.local.z, s.vel.x, s.vel.y, s.vel.z, s.on_ground as u8, s.forced as u8, s.pen, s.jump, s.boxes, s.churn, s.ghosts, s.acts);
     }
@@ -518,7 +584,6 @@ fn connecte_penche() {
                 let drv = wander([1.5, 1.5], [13.5, 13.5], lat as u32 * 7 + (err + 1) as u32);
                 sim.run(ticks, &drv);
                 let shifts = sim.log.iter().filter(|s| s.acts.contains("Shift")).count();
-                let places = sim.log.iter().filter(|s| s.acts.contains("PlaceY")).count();
                 let jumps = sim.log.iter().filter(|s| s.jump > 0.2).count();
                 let pen = sim.log.iter().filter(|s| s.pen >= 0.1).count();
                 let forced = sim.log.iter().filter(|s| s.forced).count();
@@ -546,7 +611,7 @@ fn connecte_penche() {
                         }
                     }
                 }
-                println!("{rn:<10} ping {} écart {:+} | shift {shifts} place {places} saut {jumps} pén {pen} forcé {forced} envols {flips} zigzag {zig} rugo {rough:.1} marches {steps}", lat * 100, err);
+                println!("{rn:<10} ping {} écart {:+} | shift {shifts} saut {jumps} pén {pen} forcé {forced} envols {flips} zigzag {zig} rugo {rough:.1} marches {steps}", lat * 100, err);
             }
         }
     }
@@ -577,8 +642,8 @@ fn ride_ignore_pic_de_surface() {
     use crate::lego::player::Support;
     use crate::lego::ride::{Carried, Ride, Seen};
     use rapier3d::glamx::DVec3;
-    let seen = Seen { y: 10.0, on_ground: true, vy: 0.0 };
-    let carry = Some(Carried { body: 1, d: DVec3::ZERO, airborne: false });
+    let seen = Seen { y: 10.0, on_ground: true, vy: 0.0, fresh: true };
+    let carry = Some(Carried { body: 1, d: DVec3::new(0.05, 0.0, 0.0), airborne: false });
     let floor = |top: f64| Some(Support { top, rise: Some(0.0), under: Some(top) });
     let mut ride = Ride::default();
     for _ in 0..4 {

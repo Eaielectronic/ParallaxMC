@@ -45,9 +45,6 @@ fn ride_y(e: &Engine, pid: i32) -> (f64, f64) {
         if r.kind == OUT_RIDE {
             let mut rd = Reader::new(&r.data);
             if rd.i32().unwrap() == pid {
-                rd.u8().unwrap();
-                rd.f64().unwrap();
-                rd.f64().unwrap();
                 rd.f64().unwrap();
                 let sy = rd.f64().unwrap();
                 rd.f64().unwrap();

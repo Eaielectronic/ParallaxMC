@@ -1,36 +1,12 @@
 use crate::prelude::*;
 
-impl Vertex {
-    pub(crate) fn support_on(&self, b: &Body, pos: DVec3, rot: Quat, foot: DVec3, held: bool) -> (bool, Vec3) {
-        let inv = rot.inverse();
-        let local = inv * (foot - pos).as_vec3() + b.proto.com;
-        let down = inv * Vec3::NEG_Y;
-        let ax = inv * Vec3::new(0.27, 0.0, 0.0);
-        let az = inv * Vec3::new(0.0, 0.0, 0.27);
-        let pts = [local, local + ax + az, local + ax - az, local - ax + az, local - ax - az];
-        let mut supported = false;
-        if !held && (self.shells[&b.id].solid(&self.shapes, local - down * 0.6) || self.shells[&b.id].solid(&self.shapes, local - down * 1.2)) {
-            return (false, local);
-        }
-        for p in pts.iter() {
-            if self.shells[&b.id].solid(&self.shapes, *p - down * 0.3) || self.shells[&b.id].solid(&self.shapes, *p - down * 0.9) {
-                continue;
-            }
-            let mut t = -0.15f32;
-            while t <= 0.36 {
-                if self.shells[&b.id].solid(&self.shapes, *p + down * t) {
-                    supported = true;
-                    break;
-                }
-                t += 0.1;
-            }
-            if supported {
-                break;
-            }
-        }
-        (supported, local)
-    }
+const NEAR: f64 = 2.5;
+const RISE_TICKS: usize = 6;
+const SLACK: f64 = 6.0;
+const SLACK_MAX: f64 = 0.7;
+const KEEP_OWN: f64 = 0.1;
 
+impl Vertex {
     pub(crate) fn detect_support(&mut self, world: &mut World) {
         let pids: Vec<i32> = self.players.keys().copied().collect();
         for pid in pids {
@@ -40,51 +16,26 @@ impl Vertex {
             let prev_carrier = p.carrier;
             let on_ground = p.on_ground;
             let air_ticks = p.air_ticks;
-            let last_rise = p.last_rise;
+            let rise = p.trail.iter().rev().take(RISE_TICKS).map(|d| d.y.abs()).fold(0.0, f64::max);
             let mut carrier = -1;
             let mut local = Vec3::ZERO;
             let mut airborne = false;
             if flags & PF_NO_CARRY == 0 {
+                let (bodies, near) = self.nearby(world, foot, NEAR);
                 let mut best = f64::MAX;
-                for id in world.order.iter() {
-                    let b = &world.bodies[id];
-                    if b.tier != 0 || b.proto.flags & FLAG_NO_CARRY != 0 {
+                for (b, solid) in bodies.iter().zip(&near) {
+                    if b.proto.flags & FLAG_NO_CARRY != 0 {
                         continue;
                     }
-                    let (seen_pos, seen_rot) = self.poses.now(world, b);
-                    let d = foot.distance(seen_pos);
-                    if d > b.radius as f64 + 2.5 {
-                        continue;
-                    }
-                    let (mut ok, mut l) = self.support_on(b, seen_pos, seen_rot, foot, false);
-                    if !ok && *id == prev_carrier {
-                        let r = self.support_on(b, seen_pos, seen_rot, foot, true);
-                        if r.0 && world.lanes[b.lane].bodies[b.handle].linvel().length() + world.lanes[b.lane].bodies[b.handle].angvel().length() * b.radius > 0.05 {
-                            ok = true;
-                            l = r.1;
-                        }
-                    }
-                    if !ok && *id == prev_carrier {
-                        let now = world.lanes[b.lane].bodies[b.handle].velocity_at_point(world.to_local(foot)).y as f64 * 0.05;
-                        let rise = if now.abs() > 0.002 { now } else if last_rise.1 < 6 { last_rise.0 } else { 0.0 };
-                        if rise.abs() > 0.002 {
-                            'probe: for k in 1..=6 {
-                                for sgn in [1.0f64, -1.0] {
-                                    let lifted = foot + DVec3::new(0.0, (rise.abs() * sgn * k as f64).clamp(-0.7, 0.7), 0.0);
-                                    let r = self.support_on(b, seen_pos, seen_rot, lifted, false);
-                                    if r.0 {
-                                        ok = true;
-                                        l = r.1;
-                                        break 'probe;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if ok && d < best {
-                        best = d;
-                        carrier = *id;
-                        local = l;
+                    let own = b.id == prev_carrier;
+                    let slack = if own { (rise * SLACK).min(SLACK_MAX) } else { 0.0 };
+                    let held = own && self.poses.moving(b);
+                    let Some(gap) = crate::scene::feet_on(solid, foot, slack, held) else { continue };
+                    let gap = if own { gap - KEEP_OWN } else { gap };
+                    if gap < best {
+                        best = gap;
+                        carrier = b.id;
+                        local = solid.frame.local(foot).as_vec3();
                     }
                 }
                 if carrier == -1 && prev_carrier != -1 && !on_ground && air_ticks < 80
@@ -102,20 +53,7 @@ impl Vertex {
                             }
                         }
             }
-            let rise_now = if carrier != -1 && !airborne {
-                let b = &world.bodies[&carrier];
-                world.lanes[b.lane].bodies[b.handle].velocity_at_point(world.to_local(foot)).y as f64 * 0.05
-            } else {
-                0.0
-            };
             let p = self.players.get_mut(&pid).unwrap();
-            if rise_now.abs() > 0.002 {
-                p.last_rise = (rise_now, 0);
-            } else if carrier == prev_carrier && carrier != -1 {
-                p.last_rise.1 = p.last_rise.1.saturating_add(1);
-            } else {
-                p.last_rise = (0.0, 99);
-            }
             p.landed = carrier != -1 && carrier != prev_carrier;
             p.carrier = carrier;
             p.local = local;
@@ -127,6 +65,7 @@ impl Vertex {
             }
         }
     }
+
     pub(crate) fn apply_forces(&mut self, world: &mut World) {
         if !world.cfg.weight {
             return;

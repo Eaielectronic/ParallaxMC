@@ -445,22 +445,16 @@ public final class Colliders {
         double pz = 0;
         double g = e.GRAVITY_DEFAULT;
         boolean slide = false;
-        boolean placed = false;
-        double y = 0;
-        double vy = 0;
         if (r != null && !e.carryMode.equals("off")) {
-            placed = r[0] != 0;
-            y = r[1];
-            vy = r[2];
-            sx = r[3];
-            sy = r[4];
-            sz = r[5];
-            px = r[6];
-            py = r[7];
-            pz = r[8];
-            g = r[9];
-            slide = r[10] != 0;
-            if (sy > 0.002 || placed) {
+            sx = r[0];
+            sy = r[1];
+            sz = r[2];
+            px = r[3];
+            py = r[4];
+            pz = r[5];
+            g = r[6];
+            slide = r[7] != 0;
+            if (sy > 0.002) {
                 ServerPlayer sp = Net.handle(p);
                 sp.fallDistance = 0;
                 if (e.aboveGround != null) {
@@ -475,11 +469,9 @@ public final class Colliders {
         setSlide(v, p, slide);
         Location l = p.getLocation();
         if (DiagLog.on()) {
-            DiagLog.line("OUT tick=%d ms=%d p=%s placed=%b y=%.4f vy=%.4f shift=(%.4f,%.4f,%.4f) yaw=%.4f push=(%.4f,%.4f,%.4f) g=%.4f glisse=%b car=%d carried=%b ground=%b pos=(%.4f,%.4f,%.4f) ping=%d", sw.tick, System.currentTimeMillis(), p.getName(), placed, y, vy, sx, sy, sz, yaw, px, py, pz, g, slide, v.carrier, v.carrying, p.isOnGround(), l.getX(), l.getY(), l.getZ(), p.getPing());
+            DiagLog.line("OUT tick=%d ms=%d p=%s shift=(%.4f,%.4f,%.4f) yaw=%.4f push=(%.4f,%.4f,%.4f) g=%.4f glisse=%b car=%d carried=%b ground=%b pos=(%.4f,%.4f,%.4f) ping=%d", sw.tick, System.currentTimeMillis(), p.getName(), sx, sy, sz, yaw, px, py, pz, g, slide, v.carrier, v.carrying, p.isOnGround(), l.getX(), l.getY(), l.getZ(), p.getPing());
         }
-        if (placed) {
-            v.s.out.add(Net.placeY(sx, y, sz, yaw, vy));
-        } else if (Math.abs(sx) + Math.abs(sy) + Math.abs(sz) > 1e-7 || Math.abs(yaw) > 1e-4) {
+        if (Math.abs(sx) + Math.abs(sy) + Math.abs(sz) > 1e-7 || Math.abs(yaw) > 1e-4) {
             v.s.out.add(Net.shift(sx, sy, sz, yaw));
         }
         if (Math.abs(px) + Math.abs(py) + Math.abs(pz) > 1e-7) {
