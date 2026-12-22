@@ -83,6 +83,9 @@ fn trace_mur() {
         for r in rows {
             println!("    {r}");
         }
+        if std::env::var_os("TCLE").is_some() {
+            println!("    {}", sim.keys().replace(" | ", "\n    "));
+        }
     }
 }
 

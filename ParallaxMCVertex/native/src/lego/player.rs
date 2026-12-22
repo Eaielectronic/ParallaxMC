@@ -3,11 +3,7 @@ use rapier3d::glamx::{DVec3, IVec3};
 use super::pack::{Cube, View};
 
 pub const STEP: f64 = 0.6;
-pub static HEAD_CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub const AIR_KEEP: f64 = 0.25;
-pub const SUPPORT_XZ: f64 = 0.35;
-pub const SUPPORT_DOWN: f64 = 1.25;
-pub static SUPPORT_FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 const SIDE: f64 = 0.298;
 const SKIN: f64 = 0.002;
 const QUANT: f64 = 4096.0;
@@ -80,7 +76,7 @@ pub fn offer(cubes: &[Cube], view: &View, me: &Body, body: i32, lean: bool, held
         if squeeze && shoulder(me, lo, hi) {
             continue;
         }
-        if me.over(lo, hi) && lo.y > me.foot.y + STEP && HEAD_CLEAR.load(std::sync::atomic::Ordering::Relaxed) {
+        if me.over(lo, hi) && lo.y > me.foot.y + STEP {
             continue;
         }
         if me.over(lo, hi) && !held(&(body, c.key)) {
@@ -92,15 +88,7 @@ pub fn offer(cubes: &[Cube], view: &View, me: &Body, body: i32, lean: bool, held
                 continue;
             }
         }
-        let f = me.foot;
-        let under = lo.x < f.x + SIDE + SUPPORT_XZ && hi.x > f.x - SIDE - SUPPORT_XZ && lo.z < f.z + SIDE + SUPPORT_XZ && hi.z > f.z - SIDE - SUPPORT_XZ && hi.y <= f.y + STEP && hi.y >= f.y - SUPPORT_DOWN;
-        let rank = if c.key.y <= -1000 && c.key.y > -1010 {
-            -1.0
-        } else if under && SUPPORT_FIRST.load(std::sync::atomic::Ordering::Relaxed) {
-            -0.5 + (f.y - hi.y).abs() * 1e-2 + c.size * 1e-4
-        } else {
-            view.rank(lo, hi) + c.size * 1e-3
-        };
+        let rank = if c.key.y <= -1000 && c.key.y > -1010 { -1.0 } else { view.rank(lo, hi) + c.size * 1e-3 };
         out.push(Cand { rank, key: (body, c.key), pos: DVec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5), size: c.size as f32 });
     }
 }
@@ -112,6 +100,7 @@ fn under_foot(f: DVec3, x: f64, z: f64, top: f64, size: f64, was: Option<f64>) -
     let over = (x - f.x).abs() < h + SIDE && (z - f.z).abs() < h + SIDE;
     match was {
         Some(w) if over && top > w && top > f.y && top - f.y <= PEN && top - size < f.y => w,
+        None if over && top > f.y && top - f.y <= PEN && top - size < f.y => f.y,
         _ => top,
     }
 }
@@ -171,14 +160,6 @@ impl Slots {
         }
         let under = surface(seen(), body, foot, below, SIDE - UNDER);
         Some(Support { top, rise, under })
-    }
-
-    pub fn top_under(&self, foot: DVec3, up: f64, down: f64) -> Option<f64> {
-        self.shown.iter().flatten().filter_map(|(_, (p, z))| {
-            let h = *z as f64 * 0.5 + SIDE;
-            let top = p.y + *z as f64;
-            ((p.x - foot.x).abs() < h && (p.z - foot.z).abs() < h && top <= foot.y + up && top >= foot.y - down).then_some(top)
-        }).reduce(f64::max)
     }
 
     pub fn resend(&mut self) {
@@ -255,7 +236,7 @@ impl Slots {
                 let top = pos.y + size as f64;
                 let q = match self.sent[s] {
                     Some((p, z)) if (top - (p.y + z as f64)).abs() < KEEP_TOP => p.y + z as f64,
-                    _ => (top * QUANT).round() / QUANT,
+                    _ => (top * QUANT).floor() / QUANT,
                 };
                 let (qx, qz) = (pos.x, pos.z);
                 let was = self.sent[s].filter(|(_, z)| *z == size).map(|(p, z)| p.y + z as f64);

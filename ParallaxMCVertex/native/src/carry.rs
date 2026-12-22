@@ -2,10 +2,9 @@ use crate::prelude::*;
 
 impl Vertex {
     pub(crate) fn emit_carry(&mut self, world: &mut World) {
-        let mut carried: Vec<(i32, DVec3, bool, i32, bool)> = Vec::new();
+        let mut carried: Vec<(i32, DVec3, i32, bool)> = Vec::new();
         for p in self.players.values_mut() {
             p.d = DVec3::ZERO;
-            p.supported = false;
             p.carry_now = None;
             p.push_now = None;
             p.lift_now = None;
@@ -15,25 +14,20 @@ impl Vertex {
                 continue;
             }
             let Some(b) = world.bodies.get(&p.carrier) else { continue };
-            let (np, nq) = world.body_world_pose(b);
+            let (np, nq) = self.poses.now(world, b);
+            let (wp, wq) = self.poses.was(world, b);
             let nw = np + (nq * (p.local - b.proto.com)).as_dvec3();
-            let ow = b.prev_pos + (b.prev_rot * (p.local - b.proto.com)).as_dvec3();
-            let mut d = nw - ow;
-            if p.lift > 0.0 {
-                d += (nq * Vec3::Y).as_dvec3() * p.lift as f64;
-            }
-            let dyaw = yaw_delta_degrees(nq * b.prev_rot.inverse());
+            let ow = wp + (wq * (p.local - b.proto.com)).as_dvec3();
+            let d = nw - ow;
+            let dyaw = yaw_delta_degrees(nq * wq.inverse());
             let mut flags = 0u8;
             if p.airborne {
                 flags |= 1;
             }
-            if p.lift > 0.0 {
-                flags |= 2;
-            }
             if p.landed {
                 flags |= 4;
             }
-            carried.push((*pid, d, !p.airborne, p.carrier, p.airborne));
+            carried.push((*pid, d, p.carrier, p.airborne));
             let s = world.out.begin(OUT_CARRY);
             world.out.i32(*pid);
             world.out.i32(p.carrier);
@@ -44,10 +38,9 @@ impl Vertex {
             world.out.u8(flags);
             world.out.end(s);
         }
-        for (pid, d, sup, body, airborne) in carried {
+        for (pid, d, body, airborne) in carried {
             if let Some(p) = self.players.get_mut(&pid) {
                 p.d = d;
-                p.supported = sup;
                 p.carry_now = Some(crate::lego::ride::Carried { body, d, airborne });
                 p.trail.push_back(d);
                 while p.trail.len() > 32 {
@@ -155,7 +148,7 @@ impl Vertex {
                             if b.tier != 0 || *id == skip {
                                 continue;
                             }
-                            let (bp, bq) = world.collide_pose(b);
+                            let (bp, bq) = self.poses.now(world, b);
                             if p.distance(bp) > (b.radius + 1.0) as f64 {
                                 continue;
                             }
@@ -172,7 +165,7 @@ impl Vertex {
     }
 
     pub(crate) fn penetration(&self, world: &World, b: &Body, foot: DVec3, carrier: bool, flat: bool, lat: Option<&crate::lego::lattice::Lattice>, came: DVec3) -> Option<(DVec3, DVec3, f64)> {
-        let (bp, bq) = world.collide_pose(b);
+        let (bp, bq) = self.poses.now(world, b);
         if foot.distance(bp) > (b.radius + 2.2) as f64 {
             return None;
         }
@@ -269,17 +262,7 @@ impl Vertex {
                 continue;
             }
             let tick_now = world.tick;
-            let came = {
-                let p = &self.players[&pid];
-                let safe_w = (p.guard.body != -1 && p.guard.age < crate::lego::guard::KEEP).then(|| world.bodies.get(&p.guard.body).map(|b| {
-                    let (bp, bq) = world.body_world_pose(b);
-                    bp + (bq * (p.guard.safe - b.proto.com)).as_dvec3()
-                })).flatten();
-                match safe_w {
-                    Some(w) if DVec3::new(p.pos.x - w.x, 0.0, p.pos.z - w.z).length() > 0.05 => p.pos - w,
-                    _ => p.vel,
-                }
-            };
+            let came = self.players[&pid].vel;
             let (foot0, d, carrier, pending) = {
                 let p = self.players.get_mut(&pid).unwrap();
                 let keep = p.lag as u32 + 2;
@@ -301,7 +284,7 @@ impl Vertex {
                 let mut moved = false;
                 for id in world.order.iter() {
                     let b = &world.bodies[id];
-                    if b.tier != 0 {
+                    if b.tier != 0 || !self.poses.moving(b) {
                         continue;
                     }
                     let lat = self.players.get(&pid).and_then(|p| p.lego.get(id)).filter(|l| l.anchor().is_some()).map(|l| l.lattice());
@@ -330,10 +313,7 @@ impl Vertex {
                 continue;
             }
             let mut push = pos - base;
-            let rescuing = {
-                let p = &self.players[&pid];
-                p.guard.hold > 0 && hits_ids.contains(&p.guard.body)
-            };
+            let rescuing = self.players[&pid].keeper.waiting.is_some();
             let sinking = carrier != -1 && hits_ids.iter().all(|id| *id == carrier) && push.y < -0.05 && push.y.abs() > DVec3::new(push.x, 0.0, push.z).length();
             if rescuing || sinking {
                 self.players.get_mut(&pid).unwrap().push_last = None;
@@ -347,7 +327,7 @@ impl Vertex {
             let lag_now = self.players[&pid].lag as u32;
             let tol = if carrier != -1 && d.length_squared() > 1e-6 { PUSH_RIDE } else { hits_ids.iter().map(|id| self.push_tolerance(world, *id, carrier, lag_now)).fold(f64::MAX, f64::min) };
             let only_carrier = carrier != -1 && d.length_squared() > 1e-6 && hits_ids.iter().all(|id| *id == carrier);
-            if !only_carrier && exact_depth > tol && push_len(pos - base) > 0.05 && kv.length() > 0.5 && self.box_blocked(world, pos, true, carrier) {
+            if !only_carrier && exact_depth > tol && (pos - base).length() > 0.05 && kv.length() > 0.5 && self.box_blocked(world, pos, true, carrier) {
                 crush = 1;
                 let mut up = 0.25f64;
                 push = DVec3::ZERO;
@@ -379,7 +359,7 @@ impl Vertex {
             if crush == 0 && depth <= tol {
                 self.players.get_mut(&pid).unwrap().push_last = None;
                 if parallaxmc_engine::diag::on() {
-                    parallaxmc_engine::diag::line(format!("PUSHSKIP {} p={} depth={:.3} brut={:.3} tolerance={:.3} pushers={:?} lag={} attente=({:.3},{:.3},{:.3})", world.tick, pid, depth, push_len(first_push), tol, hits_ids, lag_now, pending.x, pending.y, pending.z));
+                    parallaxmc_engine::diag::line(format!("PUSHSKIP {} p={} depth={:.3} brut={:.3} tolerance={:.3} pushers={:?} lag={} attente=({:.3},{:.3},{:.3})", world.tick, pid, depth, first_push.length(), tol, hits_ids, lag_now, pending.x, pending.y, pending.z));
                 }
                 continue;
             }
@@ -439,120 +419,10 @@ impl Vertex {
         }
     }
 
-    pub(crate) fn guard_players(&mut self, world: &mut World) {
-        let pids: Vec<i32> = self.players.keys().copied().collect();
-        for pid in pids {
-            let p = &self.players[&pid];
-            let (pos, vel, on_ground, carrier, d, lag, seated, stale) = (p.pos + p.ahead(false), p.vel, p.on_ground || p.ride.lifting(), p.carrier, p.d, p.lag, p.flags & PF_SEATED != 0, p.stale);
-            let watch = p.guard.watching();
-            let safe = p.guard.safe;
-            let gd = p.guard.d;
-            let age = p.guard.age;
-            let solid_of = |id: i32| -> Option<(DVec3, Quat, Vec3)> {
-                let b = world.bodies.get(&id)?;
-                let (bp, bq) = world.body_world_pose(b);
-                Some((bp, bq, b.proto.com))
-            };
-            let inside = |id: i32, w: DVec3| -> bool {
-                let Some(b) = world.bodies.get(&id) else { return false };
-                let Some((bp, bq, com)) = solid_of(id) else { return false };
-                self.shells[&b.id].solid(&self.shapes, bq.inverse() * (w - bp).as_vec3() + com)
-            };
-            let mut standing: Option<(i32, Vec3)> = None;
-            let mut rescue: Option<(f64, DVec3)> = None;
-            let wb = if carrier != -1 { carrier } else { p.guard.body };
-            let toward = (p.guard.body == carrier && carrier != -1 && p.guard.age < crate::lego::guard::KEEP).then(|| solid_of(carrier).map(|(bp, bq, com)| bp + (bq * (safe - com)).as_dvec3())).flatten();
-            let wedged = wb != -1 && crate::lego::guard::wedged(pos, &|w| inside(wb, w));
-            let wedge = if wedged { p.guard.wedge + 1 } else { 0 };
-            if parallaxmc_engine::diag::on() && wedge > 0 {
-                let back = solid_of(p.guard.body).map(|(bp, bq, com)| (bp + (bq * (safe - com)).as_dvec3() + gd * (lag as f64 * 0.5 + 1.0) - pos) * DVec3::new(1.0, 0.0, 1.0)).map_or(-1.0, |v| v.length());
-                parallaxmc_engine::diag::line(format!("WEDGE {} p={} n={} watch={:?} back={:.3} sol={} lag={}", world.tick, pid, wedge, watch, back, on_ground as u8, lag));
-            }
-            if seated || !self.cfg.guard {
-            } else if carrier != -1 && on_ground && !wedged && crate::lego::guard::nearest_room(pos, toward, &|w| inside(carrier, w)).is_some() {
-                let spot = crate::lego::guard::nearest_room(pos, toward, &|w| inside(carrier, w)).unwrap_or(pos);
-                if let Some((bp, bq, com)) = solid_of(carrier) {
-                    standing = Some((carrier, bq.inverse() * (spot - bp).as_vec3() + com));
-                }
-            } else if let Some(id) = watch
-                && let Some((bp, bq, com)) = solid_of(id) {
-                    let ahead = gd * (lag as f64 * 0.5 + 1.0);
-                    let safe_w = bp + (bq * (safe - com)).as_dvec3();
-                    let solid = |w: DVec3| inside(id, w);
-                    let local = bq.inverse() * (pos - bp).as_vec3() + com;
-                    let tol = if carrier != -1 { d.y.max(0.0) * (lag + stale + 1) as f64 } else { 0.0 };
-                    if let Some(t) = crate::lego::guard::rescue(pos + DVec3::new(0.0, tol, 0.0), vel.y, safe_w.y, solid) {
-                        rescue = Some((t + crate::lego::guard::ABOVE + ahead.y.max(0.0), DVec3::ZERO));
-                    } else if !on_ground && crate::lego::guard::behind(local, safe, age, crate::lego::guard::over(pos, &solid)) {
-                        let target = crate::lego::guard::reach(safe_w, safe_w + ahead, &solid);
-                        let y = crate::lego::guard::top(target - DVec3::new(0.0, 0.6, 0.0), &solid).filter(|t| (t - target.y).abs() < 0.7).unwrap_or(target.y);
-                        let est = pos;
-                        rescue = Some((y + crate::lego::guard::ABOVE, target - est));
-                    } else if id == wb && wedge >= crate::lego::guard::WEDGE && DVec3::new(safe_w.x + ahead.x - pos.x, 0.0, safe_w.z + ahead.z - pos.z).length() < crate::lego::guard::WEDGE_BACK + crate::lego::guard::WEDGE_PACE * lag as f64 {
-                        let target = crate::lego::guard::reach(safe_w, safe_w + ahead, &solid);
-                        let y = crate::lego::guard::top(target - DVec3::new(0.0, 0.6, 0.0), &solid).filter(|t| (t - target.y).abs() < 0.7).unwrap_or(target.y);
-                        rescue = Some((y + crate::lego::guard::ABOVE, target - pos));
-                    }
-                }
-            let prev = p.guard.last;
-            if rescue.is_none() && !seated && self.cfg.guard && p.guard.hold == 0
-                && let Some(q) = prev.filter(|q| q.y - pos.y > crate::lego::guard::CROSS_FALL) {
-                    for id in world.order.iter() {
-                        let b = &world.bodies[id];
-                        if b.tier != 0 || pos.distance(world.body_world_pose(b).0) > b.radius as f64 + q.y - pos.y + 2.0 {
-                            continue;
-                        }
-                        let from = if *id == carrier { q + d } else { q };
-                        if let Some(t) = crate::lego::guard::crossed(from, pos, &|w| inside(*id, w))
-                            && rescue.is_none_or(|(ry, _)| t + crate::lego::guard::ABOVE > ry) {
-                                rescue = Some((t + crate::lego::guard::ABOVE, DVec3::ZERO));
-                            }
-                    }
-                }
-            if rescue.is_none() && !seated && self.cfg.guard && p.guard.hold == 0 && p.arrive == 0
-                && let Some(q) = prev {
-                    for id in world.order.iter() {
-                        let b = &world.bodies[id];
-                        if b.tier != 0 || pos.distance(world.body_world_pose(b).0) > b.radius as f64 + crate::lego::guard::PASS_MAX {
-                            continue;
-                        }
-                        let from = if *id == carrier { q + d } else { q };
-                        if let Some(back) = crate::lego::guard::passed(from, pos, &|w| inside(*id, w)) {
-                            rescue = Some((back.y + crate::lego::guard::ABOVE, back - pos));
-                            break;
-                        }
-                    }
-                }
-            let p = self.players.get_mut(&pid).unwrap();
-            if seated {
-                p.guard = crate::lego::guard::Guard::default();
-            }
-            p.guard.tick();
-            p.guard.wedge = wedge;
-            p.guard.last = Some(pos);
-            if let Some((id, local)) = standing {
-                p.guard.standing(id, local, d);
-            }
-            if let Some((ry, rd)) = rescue {
-                if parallaxmc_engine::diag::on() {
-                    parallaxmc_engine::diag::line(format!("RESC {} p={} coince={} y={:.3} dxz=({:.3},{:.3}) pos=({:.3},{:.3},{:.3}) vel=({:.3},{:.3},{:.3}) g={} body={} age={} safe=({:.2},{:.2},{:.2}) lag={}", world.tick, pid, wedge, ry, rd.x, rd.z, pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, on_ground as u8, p.guard.body, p.guard.age, p.guard.safe.x, p.guard.safe.y, p.guard.safe.z, lag));
-                }
-                p.guard.fired(lag);
-            }
-            p.rescue_now = rescue.map(|(ry, rd)| {
-                let at = DVec3::new(pos.x + rd.x, ry, pos.z + rd.z);
-                match p.boxes.top_under(at, crate::lego::player::STEP, crate::lego::guard::ABOVE) {
-                    Some(t) if t + crate::lego::guard::ABOVE > ry => (t + crate::lego::guard::ABOVE, rd),
-                    _ => (ry, rd),
-                }
-            });
-        }
-    }
-
     pub(crate) fn emit_ride(&mut self, world: &mut World) {
         let tick = world.tick;
         for (pid, p) in self.players.iter_mut() {
-            let holding = p.arrive > 0 && p.lego.values().any(|l| l.used + 2 >= tick) && ARRIVE_HOLD.load(std::sync::atomic::Ordering::Relaxed);
+            let holding = p.arrive > 0 && p.lego.values().any(|l| l.used + 2 >= tick);
             p.arrive = p.arrive.saturating_sub(1);
             if p.flags & PF_SEATED != 0 {
                 p.ride = crate::lego::ride::Ride::default();
@@ -577,21 +447,21 @@ impl Vertex {
                 let pace = DVec3::new(p.vel_s.x, 0.0, p.vel_s.z).length();
                 o.gravity = o.gravity.max(((pace * p.ramp * RAMP_GRAVITY / GRAVITY_STEP).ceil() * GRAVITY_STEP).min(MAX_RAMP_GRAVITY));
             }
-            if let Some((y, dxz)) = p.rescue_now.take() {
-                o.place = Some(y);
-                let rise = p.carry_now.map_or(0.0, |c| c.d.y);
-                let (vy, g) = p.ride.rescued(rise);
-                o.place_vy = vy;
-                o.gravity = g;
-                o.push.y = 0.0;
-                o.shift = DVec3::new(dxz.x, 0.0, dxz.z);
-                o.slide = false;
+            if let Some(at) = p.keeper.setback.take() {
+                p.ride = crate::lego::ride::Ride::default();
+                let s = world.out.begin(OUT_SETBACK);
+                world.out.i32(*pid);
+                world.out.f64(at.x);
+                world.out.f64(at.y);
+                world.out.f64(at.z);
+                world.out.end(s);
+                continue;
             }
             if parallaxmc_engine::diag::on() {
                 let sup = p.lift_now.map_or("-".to_string(), |u| format!("top={:.3} rise={:?} under={:?}", u.top, u.rise, u.under));
                 let car = p.carry_now.map_or("-".to_string(), |c| format!("{:?}", c));
                 let pu = p.push_now.map_or("-".to_string(), |(v, c)| format!("({:.3},{:.3},{:.3})c{}", v.x, v.y, v.z, c as u8));
-                parallaxmc_engine::diag::line(format!("P {} p={} pos=({:.4},{:.4},{:.4}) vel=({:.4},{:.4},{:.4}) g={} air={} car={} d=({:.4},{:.4},{:.4}) lag={} fl={} push={} sup={} carry={} guard=[b{} age{} hold{} n{}] out=[place={:?} shift=({:.3},{:.3},{:.3}) push=({:.3},{:.3},{:.3}) grav={:.3} glisse={} calme={} libre={} derive={:.3}]", world.tick, pid, p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.on_ground as u8, p.airborne as u8, p.carrier, p.d.x, p.d.y, p.d.z, p.lag, p.flags, pu, sup, car, p.guard.body, p.guard.age, p.guard.hold, p.guard.count, o.place, o.shift.x, o.shift.y, o.shift.z, o.push.x, o.push.y, o.push.z, o.gravity, o.slide as u8, p.calm_ticks, p.clear as u8, p.drift));
+                parallaxmc_engine::diag::line(format!("P {} p={} pos=({:.4},{:.4},{:.4}) vel=({:.4},{:.4},{:.4}) g={} air={} car={} d=({:.4},{:.4},{:.4}) lag={} fl={} push={} sup={} carry={} attend={} out=[place={:?} shift=({:.3},{:.3},{:.3}) push=({:.3},{:.3},{:.3}) grav={:.3} glisse={} calme={} libre={} derive={:.3}]", world.tick, pid, p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.on_ground as u8, p.airborne as u8, p.carrier, p.d.x, p.d.y, p.d.z, p.lag, p.flags, pu, sup, car, p.keeper.waiting.is_some() as u8, o.place, o.shift.x, o.shift.y, o.shift.z, o.push.x, o.push.y, o.push.z, o.gravity, o.slide as u8, p.calm_ticks, p.clear as u8, p.drift));
             }
             if holding && o.place.is_none() {
                 o.gravity = 0.0;

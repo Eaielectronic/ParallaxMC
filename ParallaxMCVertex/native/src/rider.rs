@@ -8,6 +8,8 @@ pub const PF_SNEAK: u8 = 2;
 pub const PF_RESET: u8 = 4;
 pub const PF_SEATED: u8 = 8;
 pub const PF_ARRIVE: u8 = 16;
+pub const PF_WAIT: u8 = 32;
+pub const PF_GHOST: u8 = 64;
 pub const KEY_FORWARD: u8 = 1;
 pub const KEY_BACK: u8 = 2;
 pub const KEY_LEFT: u8 = 4;
@@ -31,13 +33,11 @@ pub struct Player {
     pub local: Vec3,
     pub airborne: bool,
     pub arrive: u32,
-    pub lift: f32,
     pub landed: bool,
     pub boxes: crate::lego::player::Slots,
     pub box_ack: bool,
     pub proxy: Option<(RigidBodyHandle, ColliderHandle)>,
     pub d: DVec3,
-    pub supported: bool,
     pub vel: DVec3,
     pub box_cache: Option<(DVec3, u8)>,
     pub vel_s: DVec3,
@@ -48,10 +48,10 @@ pub struct Player {
     pub push_now: Option<(DVec3, bool)>,
     pub lift_now: Option<crate::lego::player::Support>,
     pub ramp: f64,
+    pub ground: f64,
     pub lag: usize,
     pub trail: std::collections::VecDeque<DVec3>,
-    pub guard: crate::lego::guard::Guard,
-    pub rescue_now: Option<(f64, DVec3)>,
+    pub keeper: crate::keeper::Keeper,
     pub push_last: Option<(DVec3, DVec3, u32)>,
     pub push_mute: u32,
     pub push_sent: std::collections::VecDeque<(u32, DVec3)>,
@@ -121,12 +121,6 @@ pub(crate) const UNHEARD_MAX: u32 = 4;
 pub(crate) const PUSH_AHEAD: f64 = 0.6;
 pub(crate) const PAD_FALL: f64 = -0.25;
 pub(crate) const ARRIVE_MAX: u32 = 20;
-pub static ARRIVE_HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-#[inline]
-pub(crate) fn push_len(v: DVec3) -> f64 {
-    v.length()
-}
 
 #[inline]
 pub(crate) fn yaw_delta_degrees(q: Quat) -> f32 {

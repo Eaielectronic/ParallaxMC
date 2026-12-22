@@ -10,13 +10,13 @@ pub const SOLID: u8 = 1;
 pub const RESERVED: u8 = 2;
 pub const EXPOSED: u8 = 4;
 pub const SOFT: u8 = 8;
+pub const FILL: u8 = 16;
 pub const BLOCK: i32 = 4;
 pub const ALIGN: i32 = 4;
 pub const MARGIN_NEW: f64 = 0.02;
 pub const MARGIN: f64 = 0.03;
 pub const EDGE: f64 = 0.42;
 pub const MARGIN_KEEP: f64 = 0.045;
-pub static MIXED_CENTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 static STAMP: AtomicU64 = AtomicU64::new(1);
 
@@ -78,7 +78,7 @@ impl Memory {
         self.lo = lat.lo;
         self.n = lat.n;
         self.solid.clear();
-        self.solid.extend(lat.occ.iter().map(|o| o & SOLID));
+        self.solid.extend(lat.occ.iter().map(|o| (o & (SOLID | FILL) == SOLID) as u8));
         self.tops.clear();
         self.tops.extend_from_slice(&lat.tops);
         self.bottoms.clear();
@@ -146,7 +146,7 @@ impl Lattice {
         self.org + c.as_dvec3() * self.cs
     }
 
-    pub fn sample(&mut self, shell: &Shell, table: &Table, frame: &Frame, prev: Option<&Memory>, reuse: bool, wall_from: f64) -> Sampled {
+    pub fn sample(&mut self, shell: &Shell, table: &Table, frame: &Frame, prev: Option<&Memory>, reuse: bool) -> Sampled {
         let mut st = Sampled::default();
         let cs = self.cs;
         let q = cs * 0.25;
@@ -250,7 +250,7 @@ impl Lattice {
                                 None => 2,
                             };
                             if mixed {
-                                if MIXED_CENTER.load(Ordering::Relaxed) && self.cell_min(c).y >= wall_from && shell.inside(table, p.as_vec3(), false) {
+                                if shell.inside(table, p.as_vec3(), false) {
                                     fill.push((c, 1, true));
                                 }
                                 continue;

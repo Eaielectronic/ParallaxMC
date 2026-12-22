@@ -7,7 +7,6 @@ pub const DRAG: f64 = 0.98;
 pub const GROUND: f64 = 0.6 * 0.91;
 pub const AIR: f64 = 0.91;
 pub const POP: f64 = 0.25;
-pub const HOLD: f64 = 0.02;
 pub const RISE: f64 = 0.03;
 pub const STEP: f64 = 0.6;
 pub const SLOW: f64 = 0.0035;
@@ -92,24 +91,6 @@ impl Default for Ride {
 }
 
 impl Ride {
-    pub fn rescued(&mut self, rise: f64) -> (f64, f64) {
-        self.sent.clear();
-        self.v_start = 0.0;
-        self.under = None;
-        self.ground_before = true;
-        self.slide = false;
-        if rise > LIFTING {
-            let g = if self.jump { GRAVITY } else { LIFT_GRAVITY };
-            self.vy = (rise - g) * DRAG;
-            self.lifting = true;
-            (rise, g)
-        } else {
-            self.vy = -GRAVITY * DRAG;
-            self.lifting = false;
-            (0.0, GRAVITY)
-        }
-    }
-
     pub fn calm(&mut self, calm: bool) {
         self.calm = calm;
     }
@@ -124,10 +105,6 @@ impl Ride {
 
     pub fn lifting(&self) -> bool {
         self.lifting
-    }
-
-    pub fn riding(&self) -> bool {
-        self.body != -1
     }
 
     pub fn step(&mut self, seen: Seen, carry: Option<Carried>, push: Option<(DVec3, bool)>, floor: Option<Support>, lag: usize) -> Order {

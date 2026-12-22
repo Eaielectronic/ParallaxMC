@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 impl Vertex {
     pub fn face_under(&self, world: &World, b: &Body, foot: DVec3) -> Option<(Vec3, f64)> {
-        let (bp, bq) = world.collide_pose(b);
+        let (bp, bq) = self.poses.now(world, b);
         let inv = bq.inverse();
         let com = b.proto.com;
         let local = |w: DVec3| inv * (w - bp).as_vec3() + com;
@@ -77,7 +77,7 @@ impl Vertex {
                     ids.push(p.carrier);
                 }
                 ids.retain(|id| world.bodies.get(id).is_some_and(|b| {
-                    let q = world.collide_pose(b).1;
+                    let q = self.poses.now(world, b).1;
                     ![Vec3::X, Vec3::Y, Vec3::Z].iter().any(|a| (q * *a).y.abs() >= SLIDE_LEVEL)
                 }));
                 let foot = p.pos + p.ahead(true) + p.d;
@@ -151,7 +151,7 @@ impl Vertex {
                 && let Some(b) = world.bodies.get(&p.carrier) {
                     let foot = p.pos + p.ahead(true) + p.d;
                     let gap = CLEAR_GAP + 2.0 * DVec3::new(p.d.x, 0.0, p.d.z).length();
-                    let q = world.body_world_pose(b).1;
+                    let q = self.poses.now(world, b).1;
                     let level = [Vec3::X, Vec3::Y, Vec3::Z].iter().any(|a| (q * *a).y.abs() >= SLIDE_LEVEL);
                     tested = true;
                     clear = level && self.brace_free(world, b, foot) && [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z].iter().all(|u| self.brace_free(world, b, foot + *u * gap));
@@ -190,7 +190,7 @@ impl Vertex {
             let grounded = p.carry_now.is_some_and(|c| !c.airborne);
             let (hold, hold_v) = match world.bodies.get(&p.carrier) {
                 Some(b) if self.cfg.hold && p.steep_now == DVec3::ZERO && calm >= CALM_TICKS && grounded && p.flags & PF_SEATED == 0 && p.d.length() > HOLD_MOVING => {
-                    let (bp, bq) = world.body_world_pose(b);
+                    let (bp, bq) = self.poses.now(world, b);
                     let foot = p.pos + p.ahead(true) + p.d;
                     let local = bq.inverse() * (foot - bp).as_vec3();
                     match p.hold {

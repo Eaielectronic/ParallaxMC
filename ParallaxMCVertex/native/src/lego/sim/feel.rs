@@ -289,42 +289,9 @@ fn falls() {
     }
 }
 
-pub fn knobs() {
-    crate::lego::pack::SIDE_CUT.store(std::env::var_os("NOSIDECUT").is_none(), std::sync::atomic::Ordering::Relaxed);
-    crate::lego::player::SUPPORT_FIRST.store(std::env::var_os("NOSUPPORT").is_none(), std::sync::atomic::Ordering::Relaxed);
-    crate::lego::far::ON.store(std::env::var_os("NOFAR").is_none(), std::sync::atomic::Ordering::Relaxed);
-    crate::lego::pads::PADS.store(std::env::var_os("NOPADS").is_none(), std::sync::atomic::Ordering::Relaxed);
-    crate::lego::player::HEAD_CLEAR.store(std::env::var_os("NOCLEAR").is_none(), std::sync::atomic::Ordering::Relaxed);
-    if let Some(v) = std::env::var("WFROM").ok().and_then(|v| v.parse().ok()) {
-        crate::lego::WALL_FROM.store(v, std::sync::atomic::Ordering::Relaxed);
-    }
-    if let Some(v) = std::env::var("OUT").ok().and_then(|v| v.parse().ok()) {
-        crate::lego::pack::WALL_OUT.store(v, std::sync::atomic::Ordering::Relaxed);
-    }
-    crate::lego::lattice::MIXED_CENTER.store(std::env::var_os("SKIP").is_none(), std::sync::atomic::Ordering::Relaxed);
-    if let Some(v) = std::env::var("FK").ok().and_then(|v| v.parse().ok()) {
-        crate::lego::pack::FLOOR_K.store(v, std::sync::atomic::Ordering::Relaxed);
-    }
-    if let Some(v) = std::env::var("SLACK").ok().and_then(|v| v.parse().ok()) {
-        crate::lego::pack::CEIL_SLACK.store(v, std::sync::atomic::Ordering::Relaxed);
-    }
-    crate::lego::pack::FLOOR_MID.store(std::env::var_os("MID").is_some(), std::sync::atomic::Ordering::Relaxed);
-    if let Some(v) = std::env::var("BIAS").ok().and_then(|v| v.parse().ok()) {
-        crate::lego::pack::SIDE_BIAS.store(v, std::sync::atomic::Ordering::Relaxed);
-    }
-    if let Some(v) = std::env::var("GIVE").ok().and_then(|v| v.parse().ok()) {
-        crate::lego::pack::WALL_SLACK.store(v, std::sync::atomic::Ordering::Relaxed);
-    }
-    if let Some(v) = std::env::var("HEAD").ok().and_then(|v| v.parse().ok()) {
-        crate::lego::pack::HEAD_GIVE.store(v, std::sync::atomic::Ordering::Relaxed);
-    }
-    crate::lego::pack::WALLS.store(std::env::var_os("NOWALLS").is_none(), std::sync::atomic::Ordering::Relaxed);
-}
-
 #[test]
 fn ressenti() {
     let only = std::env::var("FEEL").unwrap_or_default();
-    knobs();
     if only.is_empty() || only.contains("mur") {
         walls();
     }
@@ -347,7 +314,6 @@ fn ressenti() {
 
 #[test]
 fn trace_pousse() {
-    knobs();
     let Ok(which) = std::env::var("TRACE") else { return };
     let (sc, rot, dir): (Scene, Quat, [f64; 2]) = match which.as_str() {
         "porte30" => (scene::house(Some(false)), Quat::from_rotation_x(deg(30.0)), [0.0, -1.0]),
@@ -375,7 +341,6 @@ fn trace_pousse() {
 #[test]
 fn trace_chute() {
     let Ok(want) = std::env::var("TFALL") else { return };
-    knobs();
     let h: f64 = std::env::var("TH").ok().and_then(|v| v.parse().ok()).unwrap_or(20.0);
     let lat: usize = std::env::var("TLAT").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
     let rot = angles().into_iter().find(|(n, _)| *n == want).map(|x| x.1).unwrap();
@@ -413,7 +378,7 @@ fn profil_far() {
                     coords.push(IVec3::new(x, y, z));
                 }
             }
-            if (10..18).contains(&x) && (6..14).contains(&z) && (x == 10 || x == 17 || z == 6 || z == 13 || true) {
+            if (10..18).contains(&x) && (6..14).contains(&z) {
                 for y in 1..4 {
                     if x == 10 || x == 17 || z == 6 || z == 13 || y == 3 {
                         coords.push(IVec3::new(x, y, z));
@@ -436,8 +401,6 @@ fn profil_far() {
                 let mut tot = 0u64;
                 let mut cubes = 0;
                 let mut farn = 0;
-                let mut fu = 0u64;
-                let mut pu = 0u64;
                 for k in 0..n {
                     let r = if moving { rot * Quat::from_rotation_y(k as f32 * 0.002) } else { rot };
                     let frame = Frame::new(DVec3::new(100.0, 40.0, 100.0), r, Vec3::new(20.0, 1.0, 12.0));
@@ -449,10 +412,8 @@ fn profil_far() {
                     tot += t.elapsed().as_micros() as u64;
                     cubes = out.len();
                     farn = st.far;
-                    fu += lg.far.fill_us as u64;
-                    pu += lg.far.pack_us as u64;
                 }
-                println!("far={} {rn:<6} bouge={} {:>5} µs cubes {} dont loin {} remplir {} paquet {}", far as u8, moving as u8, tot / n as u64, cubes, farn, fu / n as u64, pu / n as u64);
+                println!("far={} {rn:<6} bouge={} {:>5} µs cubes {} dont loin {}", far as u8, moving as u8, tot / n as u64, cubes, farn);
             }
         }
     }
@@ -502,14 +463,12 @@ fn foncer() {
     if std::env::var_os("RUSH").is_none() {
         return;
     }
-    knobs();
     rush();
 }
 
 #[test]
 fn trace_foncer() {
     let Ok(want) = std::env::var("TRUSH") else { return };
-    knobs();
     let lat: usize = std::env::var("TLAT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let launch: f64 = std::env::var("TLAUNCH").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
     let rot = angles().into_iter().find(|(n, _)| *n == want).map(|x| x.1).unwrap();
@@ -559,7 +518,6 @@ fn cabane_reelle() {
     if std::env::var_os("HUT").is_none() {
         return;
     }
-    knobs();
     let oris: Vec<(&str, Quat)> = vec![
         ("lacet30", Quat::from_rotation_y(deg(30.0))),
         ("lacet45", Quat::from_rotation_y(deg(45.0))),
@@ -597,7 +555,6 @@ fn cabane_reelle() {
 #[test]
 fn trace_cabane() {
     let Ok(want) = std::env::var("THUT") else { return };
-    knobs();
     let lat: usize = std::env::var("TLAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
     let rot = match want.as_str() {
         "tangage10" => Quat::from_rotation_x(deg(10.0)),

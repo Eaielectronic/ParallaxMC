@@ -1,7 +1,7 @@
 use crate::prelude::*;
 
 impl Vertex {
-    pub(crate) fn support_on(&self, b: &Body, pos: DVec3, rot: Quat, foot: DVec3, held: bool) -> (bool, Vec3, f32) {
+    pub(crate) fn support_on(&self, b: &Body, pos: DVec3, rot: Quat, foot: DVec3, held: bool) -> (bool, Vec3) {
         let inv = rot.inverse();
         let local = inv * (foot - pos).as_vec3() + b.proto.com;
         let down = inv * Vec3::NEG_Y;
@@ -10,7 +10,7 @@ impl Vertex {
         let pts = [local, local + ax + az, local + ax - az, local - ax + az, local - ax - az];
         let mut supported = false;
         if !held && (self.shells[&b.id].solid(&self.shapes, local - down * 0.6) || self.shells[&b.id].solid(&self.shapes, local - down * 1.2)) {
-            return (false, local, 0.0);
+            return (false, local);
         }
         for p in pts.iter() {
             if self.shells[&b.id].solid(&self.shapes, *p - down * 0.3) || self.shells[&b.id].solid(&self.shapes, *p - down * 0.9) {
@@ -28,7 +28,7 @@ impl Vertex {
                 break;
             }
         }
-        (supported, local, 0.0)
+        (supported, local)
     }
 
     pub(crate) fn detect_support(&mut self, world: &mut World) {
@@ -43,7 +43,6 @@ impl Vertex {
             let last_rise = p.last_rise;
             let mut carrier = -1;
             let mut local = Vec3::ZERO;
-            let mut lift = 0.0;
             let mut airborne = false;
             if flags & PF_NO_CARRY == 0 {
                 let mut best = f64::MAX;
@@ -52,13 +51,14 @@ impl Vertex {
                     if b.tier != 0 || b.proto.flags & FLAG_NO_CARRY != 0 {
                         continue;
                     }
-                    let d = foot.distance(b.prev_pos);
+                    let (seen_pos, seen_rot) = self.poses.now(world, b);
+                    let d = foot.distance(seen_pos);
                     if d > b.radius as f64 + 2.5 {
                         continue;
                     }
-                    let (mut ok, mut l, lf) = self.support_on(b, b.prev_pos, b.prev_rot, foot, false);
+                    let (mut ok, mut l) = self.support_on(b, seen_pos, seen_rot, foot, false);
                     if !ok && *id == prev_carrier {
-                        let r = self.support_on(b, b.prev_pos, b.prev_rot, foot, true);
+                        let r = self.support_on(b, seen_pos, seen_rot, foot, true);
                         if r.0 && world.lanes[b.lane].bodies[b.handle].linvel().length() + world.lanes[b.lane].bodies[b.handle].angvel().length() * b.radius > 0.05 {
                             ok = true;
                             l = r.1;
@@ -71,7 +71,7 @@ impl Vertex {
                             'probe: for k in 1..=6 {
                                 for sgn in [1.0f64, -1.0] {
                                     let lifted = foot + DVec3::new(0.0, (rise.abs() * sgn * k as f64).clamp(-0.7, 0.7), 0.0);
-                                    let r = self.support_on(b, b.prev_pos, b.prev_rot, lifted, false);
+                                    let r = self.support_on(b, seen_pos, seen_rot, lifted, false);
                                     if r.0 {
                                         ok = true;
                                         l = r.1;
@@ -85,14 +85,14 @@ impl Vertex {
                         best = d;
                         carrier = *id;
                         local = l;
-                        lift = lf;
                     }
                 }
                 if carrier == -1 && prev_carrier != -1 && !on_ground && air_ticks < 80
                     && let Some(b) = world.bodies.get(&prev_carrier)
                         && b.tier == 0 {
-                            let inv = b.prev_rot.inverse();
-                            let l = inv * (foot - b.prev_pos).as_vec3() + b.proto.com;
+                            let (seen_pos, seen_rot) = self.poses.now(world, b);
+                            let inv = seen_rot.inverse();
+                            let l = inv * (foot - seen_pos).as_vec3() + b.proto.com;
                             let mn = b.grid.min.as_vec3();
                             let mx = b.grid.max_corner().as_vec3();
                             if l.x > mn.x - 0.8 && l.x < mx.x + 0.8 && l.z > mn.z - 0.8 && l.z < mx.z + 0.8 && l.y > mn.y - 2.0 && l.y < mx.y + 8.0 {
@@ -119,7 +119,6 @@ impl Vertex {
             p.landed = carrier != -1 && carrier != prev_carrier;
             p.carrier = carrier;
             p.local = local;
-            p.lift = lift;
             p.airborne = airborne;
             if carrier != -1 && airborne {
                 p.air_ticks += 1;
@@ -154,13 +153,11 @@ impl Vertex {
     pub(crate) fn push_tolerance(&self, world: &World, id: i32, carrier: i32, lag: u32) -> f64 {
         let b = &world.bodies[&id];
         let rb = &world.lanes[b.lane].bodies[b.handle];
-        let still = b.rest >= REST_TICKS || rb.is_sleeping() || rb.is_fixed();
         let speed = rb.linvel().length() as f64 + rb.angvel().length() as f64 * b.radius as f64;
         if id == carrier {
-            return if still { PUSH_DEEP } else { (speed * 0.05 * (lag + 2) as f64).min(PUSH_LAG_MAX) };
+            return (speed * 0.05 * (lag + 2) as f64).min(PUSH_LAG_MAX);
         }
-        let grace = world.tick.wrapping_sub(b.left_rest) <= lag + PUSH_GRACE;
-        if still || grace {
+        if world.tick.wrapping_sub(b.left_rest) <= lag + PUSH_GRACE {
             return PUSH_DEEP;
         }
         PUSH_SHALLOW + (speed * 0.05 * (lag + 1) as f64).min(PUSH_LAG_MAX)

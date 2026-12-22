@@ -1,9 +1,10 @@
 use rapier3d::glamx::{DVec3, IVec3};
 
 use super::frame::Frame;
-use super::pack::*;
 use super::shape::Table;
 use super::shell::Shell;
+
+const STEEP: f64 = 0.25;
 
 pub(super) struct Probe<'a> {
     pub(super) shell: &'a Shell,
@@ -93,8 +94,9 @@ impl Probe<'_> {
         None
     }
 
-    pub(super) fn top(&self, x0: f64, z0: f64, s: f64, y0: f64, cs: f64) -> Option<(f64, f64)> {
+    pub(super) fn top(&self, x0: f64, z0: f64, s: f64, y0: f64, cs: f64) -> Option<(f64, bool)> {
         let mut best: Option<(f64, f64)> = None;
+        let mut wall = false;
         let pts = [(0.5, 0.5), (0.1, 0.1), (0.9, 0.1), (0.1, 0.9), (0.9, 0.9)];
         for (u, v) in pts {
             let x = x0 + s * u;
@@ -102,9 +104,14 @@ impl Probe<'_> {
             let Some(b) = [y0 + 0.02, y0 + cs * 0.5, y0 - cs * 0.5].into_iter().find(|y| self.inside(x, *y, z)) else { continue };
             if let Some(t) = self.first(x, z, b, y0 + cs * 2.0, false) {
                 best = Some(best.map_or((t, t), |(hi, lo): (f64, f64)| (hi.max(t), lo.min(t))));
+            } else {
+                wall = true;
             }
         }
-        best
+        if wall {
+            return Some((y0 + cs, true));
+        }
+        best.map(|(hi, lo)| (hi, hi - lo > STEEP))
     }
 
     pub(super) fn bottom(&self, x0: f64, z0: f64, s: f64, y0: f64, cs: f64) -> Option<f64> {
@@ -122,9 +129,7 @@ impl Probe<'_> {
     }
 
     pub(super) fn side(&self, ax: usize, sx: f64, face: f64, a0: f64, a1: f64, y0: f64, y1: f64, out: f64, deep: f64) -> Option<f64> {
-        let mut best: Option<f64> = None;
-        let mut sum = 0.0;
-        let mut cnt = 0;
+        let mut seen: Vec<f64> = Vec::with_capacity(9);
         let step = 1.0 / 32.0;
         let n = ((out + deep) / step).ceil() as i32;
         let at = |s: f64, a: f64, y: f64| if ax == 0 { self.inside(s, y, a) } else { self.inside(a, y, s) };
@@ -134,9 +139,6 @@ impl Probe<'_> {
                 let y = y0 + (y1 - y0) * v;
                 let start = face + sx * out;
                 if at(start, a, y) {
-                    best = Some(best.map_or(start, |b: f64| if sx > 0.0 { b.max(start) } else { b.min(start) }));
-                    sum += start;
-                    cnt += 1;
                     continue;
                 }
                 let mut prev = start;
@@ -148,21 +150,13 @@ impl Probe<'_> {
                             let m = (lo + hi) * 0.5;
                             if at(m, a, y) { hi = m; } else { lo = m; }
                         }
-                        let f = (lo + hi) * 0.5;
-                        best = Some(best.map_or(f, |b: f64| if sx > 0.0 { b.max(f) } else { b.min(f) }));
-                        sum += f;
-                        cnt += 1;
+                        seen.push((lo + hi) * 0.5);
                         break;
                     }
                     prev = s;
                 }
             }
         }
-        if cnt > 0 && SIDE_MID.load(std::sync::atomic::Ordering::Relaxed) {
-            let k = SIDE_BIAS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0;
-            let mean = sum / cnt as f64;
-            return best.map(|b| mean + (b - mean) * k);
-        }
-        best
+        (!seen.is_empty()).then(|| seen.iter().sum::<f64>() / seen.len() as f64)
     }
 }

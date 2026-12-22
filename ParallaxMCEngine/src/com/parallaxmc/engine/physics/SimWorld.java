@@ -33,6 +33,7 @@ public final class SimWorld {
     public static final int OUT_CONTACTS = 10;
     public static final int OUT_RIDE = 13;
     public static final int OUT_PROF = 15;
+    public static final int OUT_SETBACK = 16;
     public final Map<String, Double> nativeProf = new LinkedHashMap<>();
 
     public final World world;
@@ -52,6 +53,7 @@ public final class SimWorld {
     public final List<double[]> boxes = new ArrayList<>();
     public final Int2ObjectOpenHashMap<double[]> pushes = new Int2ObjectOpenHashMap<>();
     public final Int2ObjectOpenHashMap<double[]> rides = new Int2ObjectOpenHashMap<>();
+    public final Int2ObjectOpenHashMap<double[]> setbacks = new Int2ObjectOpenHashMap<>();
     public final Int2ObjectOpenHashMap<double[]> contacts = new Int2ObjectOpenHashMap<>();
     public final Int2DoubleOpenHashMap lifts = new Int2DoubleOpenHashMap();
     private Future<?> running;
@@ -141,6 +143,7 @@ public final class SimWorld {
         boxes.clear();
         pushes.clear();
         rides.clear();
+        setbacks.clear();
         lifts.clear();
         contacts.clear();
         for (Structure s : bodies.values()) {
@@ -284,6 +287,7 @@ public final class SimWorld {
                     r[10] = out.get(ValueLayout.JAVA_BYTE, q + 77);
                     rides.put(pid, r);
                 }
+                case OUT_SETBACK -> setbacks.put(out.get(ValueLayout.JAVA_INT_UNALIGNED, q), new double[] {out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 4), out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 12), out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 20)});
                 case OUT_LIFT -> lifts.put(out.get(ValueLayout.JAVA_INT_UNALIGNED, q), out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 4));
                 case OUT_PUSH -> {
                     int pid = out.get(ValueLayout.JAVA_INT_UNALIGNED, q);

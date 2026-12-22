@@ -9,12 +9,8 @@ use super::shell::Shell;
 pub const PAD_SIZES: [f64; 3] = [4.0, 2.0, 1.0];
 pub const PAD_FLAT: f64 = 0.3;
 pub const PAD_DEPTH: f64 = 24.0;
-pub static PADS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub fn pads(shell: &Shell, table: &Table, frame: &Frame, view: &View, out: &mut Vec<Cube>) -> u32 {
-    if !PADS.load(std::sync::atomic::Ordering::Relaxed) {
-        return 0;
-    }
     let probe = Probe { shell, table, frame };
     let c = view.foot + view.path;
     let top_at = |x: f64, z: f64| probe.first(x, z, view.foot.y + 0.3, view.foot.y - PAD_DEPTH, true);

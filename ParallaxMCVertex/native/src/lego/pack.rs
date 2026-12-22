@@ -1,7 +1,7 @@
 use rapier3d::glamx::{DVec3, IVec3};
 
 use super::frame::Frame;
-use super::lattice::{EXPOSED, Lattice, RESERVED, SOLID};
+use super::lattice::{EXPOSED, FILL, Lattice, RESERVED, SOLID};
 use super::shape::Table;
 use super::shell::Shell;
 use super::probe::Probe;
@@ -13,23 +13,9 @@ pub const FLOOR: u8 = 2;
 pub const WIDE_FLOOR: u8 = 3;
 pub const CEILING: u8 = 4;
 pub const WALL: u8 = 5;
-pub static WALL_OUT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(50);
-pub static FLOOR_K: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(50);
-pub const HEAD_FROM: f64 = 1.45;
-pub static HEAD_GIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub static WALL_SLACK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub static SIDE_MID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-pub static SIDE_BIAS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub static FLOOR_MID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub static CEIL_SLACK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
-pub static WALLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-pub const PLATE_STEP: f64 = 0.26;
+const CEIL_SLACK: f64 = 0.1;
 pub const SIDE_DOWN: f64 = 0.35;
-pub static SIDE_CUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-pub const STEEP: f64 = 0.25;
-pub const RAISE: f64 = 1.6;
-const STEEP_TAG: f32 = 64.0;
-pub const PLATE_MARGIN: f64 = 0.12;
+pub(super) const STEEP_TAG: f32 = 64.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cube {
@@ -44,12 +30,10 @@ impl Cube {
         self.min + DVec3::splat(self.size)
     }
 
-    pub fn bottom_center(&self) -> DVec3 {
-        DVec3::new(self.min.x + self.size * 0.5, self.min.y, self.min.z + self.size * 0.5)
-    }
 }
 
-pub const DROP: f64 = 0.3;
+const DROP: f64 = 0.1;
+const SOON: f64 = 0.05;
 
 #[derive(Clone, Copy, Debug)]
 pub struct View {
@@ -62,12 +46,10 @@ pub struct View {
     pub fine: f64,
     pub floors: f64,
     pub lod: [f64; 4],
-    pub sweep: f64,
-    pub still: bool,
     pub pace: f64,
     pub pad: bool,
     pub fall: f64,
-    pub drift: DVec3,
+    pub ground: f64,
 }
 
 pub fn reach(vy: f64, ticks: usize) -> (f64, f64) {
@@ -93,12 +75,10 @@ impl View {
             fine: 1.0,
             floors: 1.9,
             lod: [0.0, 0.7, 1.4, 2.8],
-            sweep: 0.0,
-            still: false,
             pace: 0.0,
             pad: false,
             fall,
-            drift: DVec3::ZERO,
+            ground: foot.y,
         }
     }
 
@@ -122,19 +102,23 @@ impl View {
     }
 
     #[inline]
-    pub fn box_dist(&self, lo: DVec3, hi: DVec3) -> f64 {
+    pub fn side_dist(&self, lo: DVec3, hi: DVec3) -> f64 {
         let (a, b) = self.swept();
         let d = (a - hi).max(lo - b).max(DVec3::ZERO);
-        d.length()
+        d.x.hypot(d.z)
     }
 
     pub fn rank(&self, lo: DVec3, hi: DVec3) -> f64 {
         let (a, b) = self.swept();
-        let mut d = (a - hi).max(lo - b).max(DVec3::ZERO);
-        if hi.y < a.y {
-            d.y *= DROP;
-        }
-        d.length_squared()
+        let gap = |a: DVec3, b: DVec3| {
+            let mut d = (a - hi).max(lo - b).max(DVec3::ZERO);
+            if hi.y < a.y {
+                d.y *= DROP;
+            }
+            d.length_squared()
+        };
+        let half = DVec3::new(0.3, 0.0, 0.3);
+        gap(a, b) + SOON * gap(self.foot - half, self.foot + half + DVec3::Y * self.height)
     }
 }
 
@@ -156,14 +140,11 @@ pub(super) struct Top {
     pub(super) t: f64,
     pub(super) refined: bool,
     pub(super) steep: bool,
-    pub(super) base: f64,
 }
 
 #[derive(Clone, Default)]
 pub struct Scratch {
     tops: Vec<Option<Top>>,
-    raw: Vec<Option<Top>>,
-    seen: Vec<bool>,
     done: Vec<bool>,
     reach: Vec<u8>,
     levels: [Vec<Node>; 4],
@@ -185,9 +166,24 @@ const IN_RADIUS: u8 = 1;
 const IN_FLOORS: u8 = 2;
 pub(super) const IN_FINE: u8 = 4;
 
+pub(super) fn top_of(lat: &mut Lattice, probe: &Probe, x: usize, mx: f64, y0: f64, mz: f64) -> Option<(f64, bool)> {
+    let cached = lat.tops[x];
+    if cached.is_nan() {
+        let r = probe.top(mx, mz, lat.cs, y0, lat.cs);
+        lat.tops[x] = r.map_or(super::lattice::NONE, |(t, steep)| (t - y0) as f32 + if steep { STEEP_TAG } else { 0.0 });
+        return r;
+    }
+    cached.is_finite().then(|| {
+        let steep = cached > STEEP_TAG * 0.5;
+        (y0 + (cached - if steep { STEEP_TAG } else { 0.0 }) as f64, steep)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view: &View, sc: &mut Scratch, out: &mut Vec<Cube>) -> Packed {
     let mut st = Packed { under: f64::MIN, ..Default::default() };
     let probe = Probe { shell, table, frame };
+    super::wall::raise(lat, &probe, view);
     let cs = lat.cs;
     let n = lat.n;
     let nx = n.x as usize;
@@ -241,21 +237,11 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
                 if top < floor_lo {
                     break;
                 }
-                let cached = lat.tops[x];
-                let probed = if cached.is_nan() {
-                    let r = probe.top(m.x, m.z, cs, y0, cs).map(|(hi, lo)| (if FLOOR_MID.load(std::sync::atomic::Ordering::Relaxed) { lo + (hi - lo) * FLOOR_K.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0 } else { hi }, hi - lo > STEEP));
-                    lat.tops[x] = r.map_or(super::lattice::NONE, |(t, steep)| (t - y0) as f32 + if steep { STEEP_TAG } else { 0.0 });
-                    r
-                } else if cached.is_finite() {
-                    let steep = cached > STEEP_TAG * 0.5;
-                    Some((y0 + (cached - if steep { STEEP_TAG } else { 0.0 }) as f64, steep))
-                } else {
-                    None
-                };
+                let probed = top_of(lat, &probe, x, m.x, y0, m.z).map(|(t, steep)| (t, steep || lat.occ[x] & FILL != 0));
                 let found = match probed {
-                    Some((t, steep)) if (t - top).abs() > 0.004 && t <= floor_hi + cs => Top { j, t, refined: true, steep, base: t },
-                    Some((_, steep)) => Top { j, t: top, refined: false, steep, base: top },
-                    _ => Top { j, t: top, refined: false, steep: false, base: top },
+                    Some((t, steep)) if (t < top - 1e-5 || t - top > 0.004) && t <= floor_hi + cs => Top { j, t, refined: true, steep },
+                    Some((_, steep)) => Top { j, t: top, refined: false, steep },
+                    _ => Top { j, t: top, refined: false, steep: false },
                 };
                 sc.tops[g] = Some(found);
                 break;
@@ -263,68 +249,6 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
         }
     }
     let footprint = |lo: DVec3, s: f64| lo.x < foot.x + 0.3 && lo.x + s > foot.x - 0.3 && lo.z < foot.z + 0.3 && lo.z + s > foot.z - 0.3;
-    sc.raw.clear();
-    sc.raw.extend_from_slice(&sc.tops);
-    sc.seen.clear();
-    sc.seen.resize(cols, false);
-    let mut stack: Vec<usize> = Vec::new();
-    let mut comp: Vec<usize> = Vec::new();
-    for start in 0..cols {
-        if sc.seen[start] || !sc.raw[start].is_some_and(|t| t.steep) {
-            continue;
-        }
-        comp.clear();
-        stack.clear();
-        stack.push(start);
-        sc.seen[start] = true;
-        let base = sc.raw[start].unwrap().t;
-        let mut peak = base;
-        let mut floor = base;
-        while let Some(g) = stack.pop() {
-            comp.push(g);
-            let t = sc.raw[g].unwrap().t;
-            floor = floor.min(t);
-            peak = peak.max(t);
-            let (i, k) = ((g % nx) as i32, (g / nx) as i32);
-            for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
-                let (a, b) = (i + dx, k + dz);
-                if a < 0 || b < 0 || a >= n.x || b >= n.z {
-                    continue;
-                }
-                let h = col(a, b);
-                let Some(o) = sc.raw[h] else { continue };
-                if o.steep {
-                    if !sc.seen[h] {
-                        sc.seen[h] = true;
-                        stack.push(h);
-                    }
-                } else if o.t > t && o.t - t < RAISE {
-                    peak = peak.max(o.t);
-                }
-            }
-        }
-        if peak - floor >= RAISE {
-            continue;
-        }
-        for g in comp.iter() {
-            let t = sc.raw[*g].unwrap();
-            let m = lat.cell_min(lat.lo + IVec3::new((*g % nx) as i32, 0, (*g / nx) as i32));
-            if peak > t.t + 0.004 && !footprint(DVec3::new(m.x, 0.0, m.z), cs) {
-                sc.tops[*g] = Some(Top { j: t.j, t: peak, refined: true, steep: true, base: t.t });
-            }
-        }
-    }
-    let mut contact = f64::MIN;
-    for k in 0..n.z {
-        for i in 0..n.x {
-            if let Some(t) = sc.tops[col(i, k)] {
-                let m = lat.cell_min(lat.lo + IVec3::new(i, 0, k));
-                if !t.steep && footprint(DVec3::new(m.x, 0.0, m.z), cs) && t.t <= foot.y + PLATE_STEP {
-                    contact = contact.max(t.t);
-                }
-            }
-        }
-    }
     let c0 = lat.cell_min(lat.lo);
     let near = move |i: i32, k: i32| {
         let m = DVec3::new(c0.x + i as f64 * cs, 0.0, c0.z + k as f64 * cs);
@@ -333,19 +257,6 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
         dx.max(dz)
     };
     let ramp = slope(&sc.tops, &sc.reach, col, n, &near, cs);
-    if ramp.is_none() && contact > f64::MIN && contact > foot.y - PLATE_STEP {
-        let reach = if view.still { 0.3 } else { 0.3 + view.sweep + PLATE_MARGIN };
-        for k in 0..n.z {
-            for i in 0..n.x {
-                let g = col(i, k);
-                let Some(t) = sc.tops[g] else { continue };
-                if t.steep || near(i, k) > reach || (t.t - contact).abs() >= PLATE_STEP || (t.t - contact).abs() < 1e-6 || (view.still && t.t > contact) {
-                    continue;
-                }
-                sc.tops[g] = Some(Top { j: t.j, t: contact, refined: true, steep: false, base: t.base });
-            }
-        }
-    }
     if let Some(Ramp { ux, uz, along_x, tan }) = ramp {
         st.ramp = tan;
         let pitch = if view.pace > SPRINT_PACE + PACE_HYST { SPRINT_PITCH } else if view.pace < SPRINT_PACE - PACE_HYST { WALK_PITCH } else if sc.pitch > 0.0 { sc.pitch } else { WALK_PITCH };
@@ -498,19 +409,10 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
             }
             lat.occ[top.j as usize * nxz + g] |= RESERVED;
             out.push(Cube { min: DVec3::new(m.x, top.t - cs, m.z), size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 5, 0, lat.lo.z + k), kind: FLOOR });
-            let mut below = top.t - cs;
-            let mut layer = 1;
-            while below > top.base + 0.01 && layer < 8 {
-                let bottom = (below - cs).max(top.base - cs);
-                out.push(Cube { min: DVec3::new(m.x, bottom, m.z), size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 5, layer, lat.lo.z + k), kind: FLOOR });
-                st.floors += 1;
-                below = bottom;
-                layer += 1;
-            }
             st.floors += 1;
         }
     }
-    let slack = if frame.local_dir(DVec3::Y).y < 0.9998 { CEIL_SLACK.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.0 } else { 0.0 };
+    let slack = if frame.local_dir(DVec3::Y).y < 0.9998 { CEIL_SLACK } else { 0.0 };
     let ceil_lo = foot.y + 1.0;
     let ceil_hi = foot.y + view.height + 1.0;
     for k in 0..n.z {
@@ -553,98 +455,10 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
             }
         }
     }
-    if WALLS.load(std::sync::atomic::Ordering::Relaxed) {
-        let tl = frame.to_local;
-        let skew = [tl.x_axis, tl.y_axis, tl.z_axis].iter().any(|c| [c.x, c.y, c.z].iter().any(|v| v.abs() > 1e-4 && (v.abs() - 1.0).abs() > 1e-4));
-        let give = if skew { WALL_SLACK.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.0 } else { 0.0 };
-        let wall_lo = foot.y + 0.02;
-        let wall_hi = foot.y + view.height;
-        for k in 0..n.z {
-            for i in 0..n.x {
-                let g = col(i, k);
-                if sc.reach[g] & IN_FINE == 0 {
-                    continue;
-                }
-                let m0 = lat.cell_min(lat.lo + IVec3::new(i, 0, k));
-                let dx = foot.x - (m0.x + cs * 0.5);
-                let dz = foot.z - (m0.z + cs * 0.5);
-                for j in 0..n.y {
-                    let y0 = y_org + j as f64 * cs;
-                    if y0 + cs <= wall_lo {
-                        continue;
-                    }
-                    if y0 >= wall_hi {
-                        break;
-                    }
-                    let x = j as usize * nxz + g;
-                    let fl = lat.occ[x];
-                    if fl & SOLID == 0 || fl & RESERVED != 0 {
-                        continue;
-                    }
-                    let air = |y: usize| lat.occ[y] & SOLID == 0;
-                    let sx = if dx > cs * 0.5 && (i + 1) < n.x && air(x + 1) { 1.0 } else if dx < -cs * 0.5 && i > 0 && air(x - 1) { -1.0 } else { 0.0 };
-                    let sz = if dz > cs * 0.5 && (k + 1) < n.z && air(x + nx) { 1.0 } else if dz < -cs * 0.5 && k > 0 && air(x - nx) { -1.0 } else { 0.0 };
-                    if sx == 0.0 && sz == 0.0 {
-                        continue;
-                    }
-                    let give = if slack > 0.0 && y0 >= foot.y + HEAD_FROM { give + HEAD_GIVE.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.0 } else { give };
-                    let mut shift = DVec3::ZERO;
-                    let mut ok = true;
-                    let mut deep_x = 0;
-                    let mut deep_z = 0;
-                    if sx != 0.0 {
-                        let face = if sx > 0.0 { m0.x + cs } else { m0.x };
-                        match probe.side(0, sx, face, m0.z, m0.z + cs, y0, y0 + cs, cs * WALL_OUT.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0, cs * 1.5) {
-                            Some(f) => {
-                                shift.x = f - sx * give - face;
-                                if -shift.x * sx > cs * 0.5 {
-                                    deep_x = -(sx as i32);
-                                }
-                            }
-                            None => ok = false,
-                        }
-                    }
-                    if ok && sz != 0.0 {
-                        let face = if sz > 0.0 { m0.z + cs } else { m0.z };
-                        match probe.side(2, sz, face, m0.x + shift.x, m0.x + shift.x + cs, y0, y0 + cs, cs * WALL_OUT.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0, cs * 1.5) {
-                            Some(f) => {
-                                shift.z = f - sz * give - face;
-                                if -shift.z * sz > cs * 0.5 {
-                                    deep_z = -(sz as i32);
-                                }
-                            }
-                            None => ok = false,
-                        }
-                    }
-                    if !ok || (shift.x.abs() < 0.004 && shift.z.abs() < 0.004) {
-                        continue;
-                    }
-                    lat.occ[x] |= RESERVED | super::lattice::SOFT;
-                    if deep_x != 0 {
-                        let b = i + deep_x;
-                        if b >= 0 && b < n.x {
-                            let y = (x as i64 + deep_x as i64) as usize;
-                            if lat.occ[y] & SOLID != 0 && shift.x.abs() > cs {
-                                lat.occ[y] |= RESERVED;
-                            }
-                        }
-                    }
-                    if deep_z != 0 {
-                        let b = k + deep_z;
-                        if b >= 0 && b < n.z {
-                            let y = (x as i64 + deep_z as i64 * nx as i64) as usize;
-                            if lat.occ[y] & SOLID != 0 && shift.z.abs() > cs {
-                                lat.occ[y] |= RESERVED;
-                            }
-                        }
-                    }
-                    out.push(Cube { min: DVec3::new(m0.x, y0, m0.z) + shift, size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 5, 1000 + lat.lo.y + j, lat.lo.z + k), kind: WALL });
-                    st.walls += 1;
-                }
-            }
-        }
-    }
-    let side_lo = if SIDE_CUT.load(std::sync::atomic::Ordering::Relaxed) { foot.y - SIDE_DOWN - view.fall.max(0.0) } else { foot.y - view.down };
+    let mark = out.len();
+    super::wall::emit(lat, &probe, view, |g| sc.reach[g] & IN_FINE != 0, out);
+    st.walls = (out.len() - mark) as u32;
+    let side_lo = foot.y - SIDE_DOWN - view.fall.max(0.0);
     let side_hi = foot.y + view.height + 0.3;
     let up_hi = foot.y + view.height + view.up;
     let down_lo = foot.y + 0.3;
@@ -776,7 +590,7 @@ fn visit(lat: &Lattice, view: &View, sc: &Scratch, l: usize, p: IVec3, out: &mut
         return;
     }
     if l > 0 && !node.res && node.cnt as i32 * 2 >= s * s * s {
-        let dist = view.box_dist(min, min + DVec3::splat(size));
+        let dist = view.side_dist(min, min + DVec3::splat(size));
         let rough = match prev.get(&key) {
             Some(true) => dist > view.lod[l] - LOD_HYST,
             Some(false) => dist > view.lod[l] + LOD_HYST,

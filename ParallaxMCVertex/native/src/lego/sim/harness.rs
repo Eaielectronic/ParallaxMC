@@ -6,7 +6,7 @@ use super::mc::{Aabb, Client, Input};
 use super::scene::Scene;
 use crate::lego::Frame;
 use parallaxmc_engine::proto::{Reader, Writer};
-use crate::{OUT_BOX, OUT_BOX_SYNC, OUT_RIDE};
+use crate::{OUT_BOX, OUT_BOX_SYNC, OUT_RIDE, OUT_SETBACK};
 use parallaxmc_engine::world::OUT_SECTION_REQ;
 
 type Engine = parallaxmc_engine::Engine<crate::Vertex>;
@@ -29,6 +29,7 @@ fn spot(p: &DVec3, z: f32) -> Spot {
 enum Act {
     Shift(DVec3),
     PlaceY(DVec3, f64, f64),
+    Setback(DVec3),
     Push(DVec3),
     Gravity(f64),
     Slide(bool),
@@ -146,8 +147,11 @@ pub struct Sim {
     motion: Option<Motion>,
     java: Java,
     shulkers: Vec<Option<Shulker>>,
-    up: VecDeque<(DVec3, bool)>,
-    up_last: Option<(DVec3, bool)>,
+    up: VecDeque<(DVec3, bool, u32)>,
+    up_last: Option<(DVec3, bool, u32)>,
+    setbacks: u32,
+    confirmed: u32,
+    placed: DVec3,
     keys_up: VecDeque<(f32, u8)>,
     native: VecDeque<(Vec<Change>, Vec<Act>, bool, Vec<Spot>)>,
     down: VecDeque<(Vec<Change>, Vec<Act>, Vec<Spot>)>,
@@ -176,48 +180,57 @@ fn records(buf: &[u8]) -> Vec<(u8, Vec<u8>)> {
     out
 }
 
-impl Sim {
-    pub fn new(setup: Setup) -> Sim {
-        let mut e = Engine::new();
-        let mut w = Writer::default();
-        w.u8(3);
+fn create(scene: &Scene, rot: Quat, moving: bool) -> Writer {
+    let mut w = Writer::default();
+    w.u8(3);
+    w.i32(BODY);
+    w.u8(if moving { 1 } else { 2 });
+    w.u8(0);
+    for v in BASE {
+        w.f64(v);
+    }
+    for v in [rot.x, rot.y, rot.z, rot.w] {
+        w.f32(v);
+    }
+    w.u32(scene.voxels.len() as u32);
+    for (v, bits) in scene.voxels.iter() {
+        w.i16(v.x as i16);
+        w.i16(v.y as i16);
+        w.i16(v.z as i16);
+        w.u16(*bits);
+    }
+    for (id, parts) in scene.custom.iter() {
+        w.u8(40);
+        w.u16(*id);
+        w.u8(parts.len() as u8);
+        for p in parts {
+            for b in p {
+                w.u8(*b);
+            }
+        }
+    }
+    if !scene.shaped.is_empty() {
+        w.u8(41);
         w.i32(BODY);
-        w.u8(if setup.motion.is_some() { 1 } else { 2 });
-        w.u8(0);
-        for v in BASE {
-            w.f64(v);
-        }
-        for v in [setup.rot.x, setup.rot.y, setup.rot.z, setup.rot.w] {
-            w.f32(v);
-        }
-        w.u32(setup.scene.voxels.len() as u32);
-        for (v, bits) in setup.scene.voxels.iter() {
+        w.u32(scene.shaped.len() as u32);
+        for (v, id) in scene.shaped.iter() {
             w.i16(v.x as i16);
             w.i16(v.y as i16);
             w.i16(v.z as i16);
-            w.u16(*bits);
-        }
-        for (id, parts) in setup.scene.custom.iter() {
-            w.u8(40);
             w.u16(*id);
-            w.u8(parts.len() as u8);
-            for p in parts {
-                for b in p {
-                    w.u8(*b);
-                }
-            }
         }
-        if !setup.scene.shaped.is_empty() {
-            w.u8(41);
-            w.i32(BODY);
-            w.u32(setup.scene.shaped.len() as u32);
-            for (v, id) in setup.scene.shaped.iter() {
-                w.i16(v.x as i16);
-                w.i16(v.y as i16);
-                w.i16(v.z as i16);
-                w.u16(*id);
-            }
-        }
+    }
+    w
+}
+
+impl Sim {
+    pub fn rebuild(&mut self, scene: &Scene, rot: Quat) {
+        self.pending.buf.extend_from_slice(&create(scene, rot, self.motion.is_some()).buf);
+    }
+
+    pub fn new(setup: Setup) -> Sim {
+        let mut e = Engine::new();
+        let w = create(&setup.scene, setup.rot, setup.motion.is_some());
         e.layer.cfg.box_lag = setup.link.vehicle_lag;
         e.step(&w.buf).unwrap();
         let link = setup.link;
@@ -235,6 +248,9 @@ impl Sim {
             shulkers: Vec::new(),
             up: VecDeque::new(),
             up_last: None,
+            setbacks: 0,
+            confirmed: 0,
+            placed: DVec3::ZERO,
             keys_up: VecDeque::new(),
             native: VecDeque::new(),
             ghosts: 0,
@@ -342,7 +358,7 @@ impl Sim {
         if self.link.janitor > 0 && self.tick > 0 && self.tick.is_multiple_of(self.link.janitor) {
             self.java.reset_due = true;
         }
-        self.up.push_back((self.client.pos, self.client.on_ground));
+        self.up.push_back((self.client.pos, self.client.on_ground, self.confirmed));
         let held = self.link.up_burst > 0 && self.tick % self.link.up_burst == 1;
         if !held {
             while self.up.len() > self.link.latency {
@@ -352,8 +368,13 @@ impl Sim {
                 self.up_last = self.up.front().copied();
             }
         }
-        let (seen, ground) = self.up_last.unwrap_or((self.client.pos, self.client.on_ground));
+        let (mut seen, mut ground, confirmed) = self.up_last.unwrap_or((self.client.pos, self.client.on_ground, self.confirmed));
         let mut flags = std::mem::take(&mut self.flags);
+        if confirmed < self.setbacks {
+            seen = self.placed;
+            ground = false;
+            flags |= crate::PF_WAIT;
+        }
         if std::mem::take(&mut self.java.reset_due) {
             flags |= RESET;
         }
@@ -442,7 +463,7 @@ impl Sim {
                 };
             }
             for a in acts {
-                if warm {
+                if warm && !matches!(a, Act::Setback(_)) {
                     continue;
                 }
                 match a {
@@ -456,6 +477,11 @@ impl Sim {
                         jump = jump.max((self.client.pos.y - y).abs());
                         self.client.pos.y = y;
                         self.client.vel.y = vy;
+                    }
+                    Act::Setback(at) => {
+                        self.client.pos = at;
+                        self.client.vel = DVec3::ZERO;
+                        self.confirmed += 1;
                     }
                     Act::Push(v) => self.client.vel += v,
                     Act::Gravity(g) => self.client.gravity = g,
@@ -631,6 +657,15 @@ impl Sim {
                         ride.push(Act::Push(pu));
                     }
                 }
+                OUT_SETBACK => {
+                    if rd.i32().unwrap() != PID {
+                        continue;
+                    }
+                    let at = DVec3::new(rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap());
+                    self.placed = at;
+                    self.setbacks += 1;
+                    ride.push(Act::Setback(at));
+                }
                 _ => {}
             }
         }
@@ -644,6 +679,14 @@ impl Sim {
             ride.push(Act::Gravity(0.08));
         }
         (changes, ride, synced)
+    }
+
+    pub fn keys(&self) -> String {
+        self.e.layer.players[&PID].boxes.near(self.client.pos, 0.6, &[])
+    }
+
+    pub fn setbacks(&self) -> u32 {
+        self.setbacks
     }
 
     pub fn janitor_stats(&self) -> (u32, u32) {

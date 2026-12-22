@@ -190,7 +190,7 @@ fn wall_pushes_player() {
     assert!(p[0] > 0.04 && crush == 0, "{p:?} crush={crush}");
 }
 
-fn rest_then_player_at(x: f64, ticks: usize) -> Vec<([f64; 3], u8)> {
+fn rest_then_player_at(x: f64, ticks: usize) -> (usize, Vec<[f64; 3]>) {
     let mut e = Engine::new();
     wall(&mut e, 0.0, 0.0);
     for _ in 0..20 {
@@ -198,34 +198,34 @@ fn rest_then_player_at(x: f64, ticks: usize) -> Vec<([f64; 3], u8)> {
         players(&mut w, &[(7, [8.0, 0.0, 0.5], true)]);
         e.step(&w.buf).unwrap();
     }
-    let mut pushes = Vec::new();
+    let mut pushes = 0;
+    let mut placed: Vec<[f64; 3]> = Vec::new();
     for _ in 0..ticks {
         let mut w = Writer::default();
-        players(&mut w, &[(7, [x, 0.0, 0.5], true)]);
+        players(&mut w, &[(7, placed.last().copied().unwrap_or([x, 0.0, 0.5]), true)]);
         e.step(&w.buf).unwrap();
-        if let Some(p) = push_of(&e, 7) {
-            pushes.push(p);
+        pushes += push_of(&e, 7).is_some() as usize;
+        for r in records(&e.out.buf).iter().filter(|r| r.kind == OUT_SETBACK) {
+            let mut rd = Reader::new(&r.data);
+            assert_eq!(rd.i32().unwrap(), 7);
+            placed.push([rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap()]);
         }
     }
-    pushes
+    (pushes, placed)
 }
 
 #[test]
-fn resting_wall_ignores_shallow_contact() {
-    let pushes = rest_then_player_at(1.1, 10);
-    assert!(pushes.is_empty(), "poussée sur une structure au repos : {pushes:?}");
+fn mur_au_repos_laisse_le_joueur_au_contact() {
+    let (pushes, placed) = rest_then_player_at(1.25, 30);
+    assert!(pushes == 0 && placed.is_empty(), "{pushes} {placed:?}");
 }
 
 #[test]
-fn resting_wall_still_expels_deep_overlap() {
-    let pushes = rest_then_player_at(0.6, 10);
-    assert!(!pushes.is_empty(), "le joueur enfoncé dans une structure au repos doit être sorti");
-}
-
-#[test]
-fn latency_does_not_multiply_push() {
-    let pushes = rest_then_player_at(0.6, 3);
-    assert_eq!(pushes.len(), 1, "la même poussée ne doit partir qu'une fois avant que le joueur ne bouge : {pushes:?}");
+fn mur_au_repos_sort_une_seule_fois_le_joueur_enfonce() {
+    let (pushes, placed) = rest_then_player_at(0.6, 30);
+    assert_eq!(pushes, 0, "une structure immobile ne pousse pas");
+    assert_eq!(placed.len(), 1, "remis en place une seule fois : {placed:?}");
+    assert!(placed[0][0] >= 1.3 || placed[0][0] <= -0.3 || placed[0][1] >= 3.9, "toujours dans le mur : {placed:?}");
 }
 
 #[test]

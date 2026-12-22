@@ -314,6 +314,25 @@ public final class Net {
         return new ClientboundPlayerPositionPacket(id, new PositionMoveRotation(new Vec3(dx, y, dz), new Vec3(0, vy, 0), dyaw, 0f), ABS_Y);
     }
 
+    private static final VarHandle AWAITING = awaiting();
+
+    private static VarHandle awaiting() {
+        try {
+            return MethodHandles.privateLookupIn(ServerGamePacketListenerImpl.class, MethodHandles.lookup()).findVarHandle(ServerGamePacketListenerImpl.class, "awaitingPositionFromClient", Vec3.class);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    public static boolean awaitingConfirmation(ServerPlayer sp) {
+        return sp.connection != null && AWAITING.get(sp.connection) != null;
+    }
+
+    public static void setback(ServerPlayer sp, double x, double y, double z) {
+        sp.fallDistance = 0;
+        sp.connection.internalTeleport(new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, 0f, 0f), KEEP_LOOK);
+    }
+
     public static final Set<Relative> KEEP_LOOK = EnumSet.of(Relative.Y_ROT, Relative.X_ROT);
 
     public static Packet<ClientGamePacketListener> placeAt(double x, double y, double z) {

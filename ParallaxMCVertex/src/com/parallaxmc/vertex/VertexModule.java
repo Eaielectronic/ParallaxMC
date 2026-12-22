@@ -212,6 +212,10 @@ public final class VertexModule implements VertexHooks {
         colliders.pockets(sw, v, p);
         Prof.add("render.player_pockets", q);
         q = Prof.t();
+        double[] back = sw.setbacks.get(p.getEntityId());
+        if (back != null) {
+            Net.setback(Net.handle(p), back[0], back[1], back[2]);
+        }
         colliders.carry(sw, v, p, sw.carry.get(p.getEntityId()), sw.rides.get(p.getEntityId()));
         Prof.add("render.carry", q);
     }
@@ -231,6 +235,12 @@ public final class VertexModule implements VertexHooks {
             DiagLog.line("RB tick=%d p=%s raison=envoye-au-moteur", Bukkit.getCurrentTick(), p.getName());
             flags |= 4;
             r.resetBoxes = false;
+        }
+        if (Net.awaitingConfirmation(Net.handle(p))) {
+            flags |= 32;
+        }
+        if (p.getGameMode() == org.bukkit.GameMode.SPECTATOR || p.isInsideVehicle() || p.isDead()) {
+            flags |= 64;
         }
         if (r != null && r.arrived) {
             flags |= 16;

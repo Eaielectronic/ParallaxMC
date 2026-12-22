@@ -11,7 +11,7 @@ pub const FAR: u8 = 6;
 pub static ON: AtomicBool = AtomicBool::new(true);
 pub static REACH: AtomicU32 = AtomicU32::new(15);
 pub const MIN_REACH: f32 = 2.5;
-pub static BUDGET: AtomicU32 = AtomicU32::new(48);
+const BUDGET: usize = 48;
 pub const DOWN: f64 = 16.0;
 pub const UP: f64 = 5.0;
 pub const SIZES: [i32; 4] = [8, 4, 2, 1];
@@ -48,8 +48,6 @@ pub struct Far {
     key: Option<(IVec3, IVec3, IVec3, IVec3)>,
     cubes: Vec<Cube>,
     pub filled: u32,
-    pub fill_us: u32,
-    pub pack_us: u32,
 }
 
 fn region(view: &View, slo: DVec3, shi: DVec3) -> Option<(IVec3, IVec3)> {
@@ -217,15 +215,12 @@ impl Far {
         }
         let (slo, shi) = frame.world_bounds(shell.lo(), shell.hi());
         let Some((lo, n)) = region(view, slo, shi) else { return 0 };
-        let t0 = std::time::Instant::now();
         if !self.same(frame, shell.stamp, lo, n) {
             self.fill(shell, frame, table, lo, n);
         }
-        self.fill_us = t0.elapsed().as_micros() as u32;
         if self.filled == 0 {
             return 0;
         }
-        let t1 = std::time::Instant::now();
         let (a, b) = view.swept();
         let core = core.map(|(l, h)| (l + DVec3::new(INSET, 0.25, INSET), h - DVec3::new(INSET, 0.25, INSET))).filter(|(l, h)| l.x < h.x && l.y < h.y && l.z < h.z);
         let q = |v: DVec3| (v * QUANT).round().as_ivec3();
@@ -274,7 +269,7 @@ impl Far {
                         let y0 = top_i - s;
                         let cx = w0.x + x0 as f64;
                         let cz = w0.z + z0 as f64;
-                        let mut top = w0.y + top_i as f64;
+                        let top = w0.y + top_i as f64;
                         if blocked(DVec3::new(cx, top - sf - 1.0, cz), DVec3::new(cx + sf, top + LIFT, cz + sf), g) {
                             tried += 1;
                             continue;
@@ -294,7 +289,6 @@ impl Far {
                                 continue;
                             }
                         }
-                        let _ = &mut top;
                         let mut open = false;
                         for z in z0..z1 {
                             for x in x0..x1 {
@@ -316,16 +310,15 @@ impl Far {
                 }
             }
         }
-        let budget = BUDGET.load(Ordering::Relaxed) as usize;
         let boxed = |p: &(i32, i32, i32, usize, bool)| {
             let sf = SIZES[p.3] as f64;
             let lo3 = DVec3::new(w0.x + p.0 as f64, w0.y + p.2 as f64 - sf, w0.z + p.1 as f64);
             let hi3 = lo3 + DVec3::splat(sf);
             (a - hi3).max(lo3 - b).max(DVec3::ZERO).length_squared()
         };
-        if pending.len() > budget {
+        if pending.len() > BUDGET {
             pending.sort_by(|x, y| boxed(x).total_cmp(&boxed(y)));
-            pending.truncate(budget);
+            pending.truncate(BUDGET);
         }
         for &(x0, z0, top_i, si, open) in &pending {
             let sf = SIZES[si] as f64;
@@ -350,7 +343,6 @@ impl Far {
             }
             self.cubes.push(Cube { min: DVec3::new(cx, top - sf, cz), size: sf, key: IVec3::new((lo.x + x0) * 8 + FAR as i32, KEY_Y + (lo.y + top_i) * 4 + si as i32, lo.z + z0), kind: FAR });
         }
-        self.pack_us = t1.elapsed().as_micros() as u32;
         out.extend_from_slice(&self.cubes);
         self.cubes.len() as u32
     }

@@ -1,0 +1,94 @@
+use rapier3d::glamx::{EulerRot, Quat};
+
+use super::super::harness::{Driver, Link, Setup, Sim};
+use super::super::mc::Input;
+use super::super::scene::Scene;
+
+fn piece() -> Scene {
+    let mut s = Scene { name: "pièce", spawn: [4.5, 1.4, 4.5], walk: [0.0, 1.0], steps: 60, ..Default::default() };
+    s.fill([0, 0, 0], [8, 0, 8], 0);
+    for y in 1..=4 {
+        s.fill([0, y, 0], [8, y, 0], 0);
+        s.fill([0, y, 8], [8, y, 8], 0);
+        s.fill([0, y, 0], [0, y, 8], 0);
+        s.fill([8, y, 0], [8, y, 8], 0);
+    }
+    s
+}
+
+const DIRS: [[f64; 2]; 6] = [[0.0, 1.0], [1.0, 0.0], [0.0, -1.0], [-1.0, 0.0], [1.0, 1.0], [-1.0, 0.7]];
+
+struct Sortie {
+    through: bool,
+    over: bool,
+    back: u32,
+}
+
+fn marche(yaw: f32, tilt: f32, latency: usize, k: usize) -> Sortie {
+    let mut setup = Setup::new(piece(), Quat::from_euler(EulerRot::YXZ, yaw.to_radians(), tilt.to_radians(), 0.0));
+    setup.link = Link::direct(latency);
+    let mut sim = Sim::new(setup);
+    let still: Driver = Box::new(|_, _| (Input::default(), 0.0));
+    sim.run(25, &still);
+    let go: Driver = Box::new(move |_, s: &Sim| (Input { forward: 1.0, sprint: k % 2 == 1, jump: k == 5, ..Default::default() }, s.yaw_for(DIRS[k])));
+    let mut high = 0.0f64;
+    for _ in 0..45 {
+        sim.run(1, &go);
+        high = high.max(sim.local().y);
+    }
+    sim.run(15, &still);
+    let l = sim.local();
+    let out = l.x < 0.5 || l.x > 8.5 || l.z < 0.5 || l.z > 8.5;
+    Sortie { through: out && high < 4.2, over: high > 3.0, back: sim.setbacks() }
+}
+
+type Cas = (f32, f32, usize, usize);
+
+fn tour() -> Vec<(Cas, Sortie)> {
+    let cas: Vec<Cas> = [0.0f32, 0.4, 5.0, 20.0, 45.0]
+        .into_iter()
+        .flat_map(|yaw| [0.0f32, 2.0, 8.0, 15.0, 25.0].into_iter().flat_map(move |tilt| [0, 3].into_iter().flat_map(move |latency| (0..DIRS.len()).map(move |k| (yaw, tilt, latency, k)))))
+        .collect();
+    std::thread::scope(|s| {
+        let parts: Vec<_> = (0..4).map(|w| s.spawn({
+            let cas = &cas;
+            move || cas.iter().skip(w).step_by(4).map(|&c| (c, marche(c.0, c.1, c.2, c.3))).collect::<Vec<_>>()
+        })).collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    })
+}
+
+#[test]
+fn personne_ne_sort_d_une_piece_fermee() {
+    let all = tour();
+    let pick = |f: fn(&Sortie) -> bool| all.iter().filter(|(_, s)| f(s)).map(|(c, _)| *c).collect::<Vec<_>>();
+    let (through, over) = (pick(|s| s.through), pick(|s| s.over));
+    println!("remis en place : {:?}", all.iter().filter(|(_, s)| s.back > 0).map(|(c, s)| (*c, s.back)).collect::<Vec<_>>());
+    assert!(through.is_empty(), "sorti à travers un mur : {through:?}");
+    assert!(over.len() <= 3, "murs escaladés en hausse : {over:?}");
+}
+
+#[test]
+fn trace_piece() {
+    let Ok(t) = std::env::var("TPIECE") else { return };
+    let v: Vec<f32> = t.split(',').map(|p| p.parse().unwrap()).collect();
+    let k = v[3] as usize;
+    let mut setup = Setup::new(piece(), Quat::from_euler(EulerRot::YXZ, v[0].to_radians(), v[1].to_radians(), 0.0));
+    setup.link = Link::direct(v[2] as usize);
+    let mut sim = Sim::new(setup);
+    let still: Driver = Box::new(|_, _| (Input::default(), 0.0));
+    sim.run(25, &still);
+    let go: Driver = Box::new(move |_, s: &Sim| (Input { forward: 1.0, sprint: k % 2 == 1, jump: k == 5, ..Default::default() }, s.yaw_for(DIRS[k])));
+    for _ in 0..45 {
+        sim.run(1, &go);
+        let (s, w) = (sim.log.last().unwrap(), sim.client.pos);
+        println!("t{} local ({:.3},{:.3},{:.3}) sol {} pen {:.3} {}", s.tick, s.local.x, s.local.y, s.local.z, s.on_ground, s.pen, s.acts);
+        println!("    boîtes {}", s.boxes);
+        for b in sim.boxes.iter() {
+            let (lo, hi) = (b.min - w, b.max - w);
+            if lo.x < 0.31 && hi.x > -0.31 && lo.z < 0.31 && hi.z > -0.31 && hi.y > -0.3 && lo.y < 0.3 {
+                println!("    x{:+.3}..{:+.3} y{:+.3}..{:+.3} z{:+.3}..{:+.3}", lo.x, hi.x, lo.y, hi.y, lo.z, hi.z);
+            }
+        }
+    }
+}

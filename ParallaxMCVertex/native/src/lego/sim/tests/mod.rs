@@ -8,8 +8,11 @@ use super::scene::{self, Scene};
 
 mod bac;
 
+mod ecart;
 mod longe;
 mod mur;
+mod pose;
+mod saut;
 
 fn deg(d: f32) -> f32 {
     d.to_radians()
@@ -93,7 +96,6 @@ fn boat_motion() -> Motion {
 
 #[test]
 fn matrice() {
-    super::feel::knobs();
     let filter = std::env::var("LEGO_ONLY").unwrap_or_default();
     let scenes: Vec<fn() -> Scene> = vec![scene::deck, || scene::house(None), || scene::house(Some(false)), scene::corridor, scene::stairs, scene::slabs, scene::boat, scene::fences];
     for mk in scenes.iter() {
@@ -124,7 +126,6 @@ fn matrice() {
 
 #[test]
 fn mouvements() {
-    super::feel::knobs();
     let filter = std::env::var("LEGO_ONLY").unwrap_or_default();
     let motions: Vec<(&str, fn() -> Motion)> = vec![
         ("avance", || Box::new(|_| ([0.0, 0.0, 4.0], [0.0; 3]))),
@@ -180,9 +181,8 @@ fn profil() {
             tot[0] += t.elapsed().as_micros() as u64;
             tot[1] += st.sampled.probes as u64;
             tot[2] += st.cells as u64;
-            tot[3] += st.sample_us as u64;
             if k == n - 1 {
-                println!("{rn:<12} {:>5} µs (échantillon {:>5}) sondes {:>6}  cellules {:>6} échantillonnées {:>5} blocs vides {:>4}  cubes {} ({:?})", tot[0] / n as u64, tot[3] / n as u64, tot[1] / n as u64, tot[2] / n as u64, st.sampled.cells, st.sampled.skipped, out.len(), st.packed);
+                println!("{rn:<12} {:>5} µs sondes {:>6}  cellules {:>6} échantillonnées {:>5} blocs vides {:>4}  cubes {} ({:?})", tot[0] / n as u64, tot[1] / n as u64, tot[2] / n as u64, st.sampled.cells, st.sampled.skipped, out.len(), st.packed);
             }
         }
     }

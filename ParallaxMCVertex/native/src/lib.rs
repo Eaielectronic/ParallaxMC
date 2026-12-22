@@ -3,6 +3,9 @@ pub mod lego;
 mod boxes;
 mod brace;
 mod carry;
+mod contact;
+mod keeper;
+mod pose;
 mod rider;
 mod slope;
 mod support;
@@ -25,18 +28,19 @@ pub const OUT_BOX: u8 = 6;
 pub const OUT_PUSH: u8 = 7;
 pub const OUT_RIDE: u8 = 13;
 pub const OUT_BOX_SYNC: u8 = 14;
+pub const OUT_SETBACK: u8 = 16;
 
 pub(crate) mod prelude {
     pub use std::collections::HashSet;
 
     pub use parallaxmc_engine::body::*;
     pub use parallaxmc_engine::terrain;
-    pub use parallaxmc_engine::world::{REST_TICKS, World};
+    pub use parallaxmc_engine::world::World;
     pub use rapier3d::glamx::{DVec3, Quat, Vec3};
     pub use rapier3d::prelude::*;
 
     pub use crate::rider::*;
-    pub use crate::{OUT_BOX, OUT_BOX_SYNC, OUT_CARRY, OUT_PUSH, OUT_RIDE, Vertex};
+    pub use crate::{OUT_BOX, OUT_BOX_SYNC, OUT_CARRY, OUT_PUSH, OUT_RIDE, OUT_SETBACK, Vertex};
 }
 
 pub struct Settings {
@@ -56,6 +60,7 @@ impl Default for Settings {
 pub struct Vertex {
     pub cfg: Settings,
     pub players: FastMap<i32, Player>,
+    pub(crate) poses: pose::Poses,
     pub shapes: lego::Table,
     pub shells: FastMap<i32, lego::Shell>,
     pub lego_us: u32,
@@ -64,7 +69,7 @@ pub struct Vertex {
 
 impl Default for Vertex {
     fn default() -> Self {
-        Self { cfg: Settings::default(), players: Default::default(), shapes: lego::Table::new(), shells: Default::default(), lego_us: 0, boxes_us: 0 }
+        Self { cfg: Settings::default(), players: Default::default(), poses: Default::default(), shapes: lego::Table::new(), shells: Default::default(), lego_us: 0, boxes_us: 0 }
     }
 }
 
@@ -82,13 +87,11 @@ impl Vertex {
             local: rapier3d::glamx::Vec3::ZERO,
             airborne: false,
             arrive: ARRIVE_MAX,
-            lift: 0.0,
             landed: false,
             boxes: lego::player::Slots::new(slots),
             box_ack: false,
             proxy: None,
             d: DVec3::ZERO,
-            supported: false,
             vel: DVec3::ZERO,
             box_cache: None,
             vel_s: DVec3::ZERO,
@@ -99,10 +102,10 @@ impl Vertex {
             push_now: None,
             lift_now: None,
             ramp: 0.0,
+            ground: f64::NEG_INFINITY,
             lag: 1,
             trail: std::collections::VecDeque::new(),
-            guard: lego::guard::Guard::default(),
-            rescue_now: None,
+            keeper: crate::keeper::Keeper::default(),
             push_last: None,
             push_mute: 0,
             push_sent: std::collections::VecDeque::new(),
@@ -123,11 +126,18 @@ impl Vertex {
             hold: None,
             hold_v: DVec3::ZERO,
         });
+        let pos = match p.keeper.waiting {
+            Some((body, at)) if flags & PF_WAIT != 0 => self.poses.frame(world, body).map_or(at, |f| f.world(at)),
+            _ => {
+                p.keeper.waiting = None;
+                pos
+            }
+        };
         let v = pos - p.pos;
         let teleported = flags & PF_ARRIVE != 0 || DVec3::new(v.x, 0.0, v.z).length() > TELEPORT_JUMP || v.y.abs() > TELEPORT_JUMP;
         p.vel = if teleported { DVec3::ZERO } else { v };
         if teleported {
-            p.guard = crate::lego::guard::Guard::default();
+            p.keeper = crate::keeper::Keeper::default();
             p.arrive = ((ARRIVE_SPARE + p.lag / 2) as u32).min(ARRIVE_MAX);
         }
         let platform_moving = p.carrier != -1 && p.trail.back().is_some_and(|d| d.length_squared() > 1e-6);
@@ -151,7 +161,7 @@ impl Vertex {
         p.vel_s = DVec3::new(blend.x, if teleported { 0.0 } else { vy }, blend.z);
         p.pos = pos;
         p.on_ground = on_ground;
-        p.flags = flags & !(PF_RESET | PF_ARRIVE);
+        p.flags = flags & !(PF_RESET | PF_ARRIVE | PF_WAIT);
         if flags & PF_RESET != 0 {
             p.boxes.resend();
             p.box_cache = None;
@@ -232,9 +242,6 @@ impl Layer for Vertex {
                         }
                     }
                     for p in self.players.values_mut() {
-                        if let Some(l) = p.lego.get_mut(&id) {
-                            l.forget();
-                        }
                         p.box_cache = None;
                     }
                 }
@@ -287,9 +294,6 @@ impl Layer for Vertex {
         }
         for p in self.players.values_mut() {
             p.box_cache = None;
-            if let Some(l) = p.lego.get_mut(&id) {
-                l.forget();
-            }
         }
     }
 
@@ -323,6 +327,7 @@ impl Layer for Vertex {
     }
 
     fn react(&mut self, world: &mut World) {
+        self.poses.advance(world);
         world.lap("emit_carry");
         self.emit_carry(world);
         world.lap("emit_push");
@@ -350,8 +355,8 @@ impl Layer for Vertex {
     }
 
     fn settle(&mut self, world: &mut World) {
-        world.lap("guard_players");
-        self.guard_players(world);
+        world.lap("keep_players");
+        self.keep_players(world);
         world.lap("emit_ride");
         self.emit_ride(world);
     }

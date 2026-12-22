@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 impl Vertex {
     pub(crate) fn brace_free(&self, world: &World, b: &Body, foot: DVec3) -> bool {
-        let (bp, bq) = world.collide_pose(b);
+        let (bp, bq) = self.poses.now(world, b);
         let inv = bq.inverse();
         for dy in [BRACE_LOW, 1.2, 1.75] {
             for dx in [-0.3f64, 0.0, 0.3] {

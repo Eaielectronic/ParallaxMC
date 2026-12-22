@@ -1,6 +1,5 @@
 pub mod far;
 pub mod frame;
-pub mod guard;
 pub mod heap;
 pub mod lattice;
 pub mod pack;
@@ -11,7 +10,7 @@ mod ramp;
 pub mod ride;
 pub mod shape;
 pub mod shell;
-pub mod tread;
+pub mod wall;
 
 #[cfg(test)]
 mod sim;
@@ -28,9 +27,7 @@ pub const CELL: f64 = 0.25;
 pub const REANCHOR: f64 = 3.0;
 pub const MAX_CELLS: i32 = 48;
 pub const SNAP: f64 = 8.0;
-pub const HOLD: f64 = 0.003;
 pub const PIVOT: f64 = 0.5;
-pub static WALL_FROM: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(60);
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Stats {
@@ -38,14 +35,12 @@ pub struct Stats {
     pub packed: Packed,
     pub cells: u32,
     pub micros: u32,
-    pub sample_us: u32,
     pub far: u32,
 }
 
 #[derive(Clone, Default)]
 pub struct Lego {
     anchor: Option<DVec3>,
-    shown: Option<DVec3>,
     pivot: Option<DVec3>,
     memory: Memory,
     lattice: Lattice,
@@ -53,7 +48,6 @@ pub struct Lego {
     base: IVec3,
     pub far: far::Far,
     pub used: u32,
-    sticky: tread::Sticky,
 }
 
 impl Lego {
@@ -67,10 +61,8 @@ impl Lego {
 
     pub fn forget(&mut self) {
         self.anchor = None;
-        self.shown = None;
         self.pivot = None;
         self.memory = Memory::default();
-        self.sticky.clear();
     }
 
     pub fn build(&mut self, shell: &Shell, table: &Table, frame: &Frame, view: &View, out: &mut Vec<Cube>) -> Stats {
@@ -94,27 +86,18 @@ impl Lego {
                     let old = frame.world(a);
                     let k = ((frame.world(lf.round()) - old) / (CELL * SNAP)).round() * SNAP;
                     self.anchor = Some(frame.local(old + k * CELL));
-                    if let Some(s) = self.shown.as_mut() {
-                        *s += k * CELL;
-                    }
                     self.memory.lo -= k.as_ivec3();
                     self.base += k.as_ivec3();
                 }
                 None => {
                     self.anchor = Some(lf.round());
-                    self.shown = None;
                     self.memory = Memory::default();
                     self.base = IVec3::ZERO;
                 }
             }
         }
         let reuse = self.memory.same(frame, shell.stamp);
-        let exact = frame.world(self.anchor.unwrap());
-        let org = match self.shown {
-            Some(s) if (exact - s).abs().max_element() < HOLD => s,
-            _ => exact,
-        };
-        self.shown = Some(org);
+        let org = frame.world(self.anchor.unwrap());
         let (slo, shi) = frame.world_bounds(shell.lo(), shell.hi());
         let (vlo, vhi) = view.swept();
         let lo = DVec3::new(vlo.x - view.radius, view.foot.y - view.down - CELL, vlo.z - view.radius).max(slo - DVec3::splat(CELL));
@@ -144,16 +127,13 @@ impl Lego {
         self.lattice.reset(org, CELL, clo, n);
         st.cells = (n.x * n.y * n.z) as u32;
         let prev = if self.memory.solid.is_empty() || self.memory.stamp != shell.stamp { None } else { Some(&self.memory) };
-        let ts = parallaxmc_engine::diag::on().then(std::time::Instant::now);
-        st.sampled = self.lattice.sample(shell, table, frame, prev, reuse, view.foot.y + WALL_FROM.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0);
-        st.sample_us = ts.map_or(0, |t| t.elapsed().as_micros() as u32);
+        st.sampled = self.lattice.sample(shell, table, frame, prev, reuse);
         let first = out.len();
         st.packed = pack::pack(&mut self.lattice, shell, table, frame, view, &mut self.scratch, out);
         let b = self.base;
         for c in out[first..].iter_mut() {
             c.key += IVec3::new(b.x * 8, b.y, b.z);
         }
-        tread::flatten(&mut out[first..], view, &mut self.sticky);
         if view.pad {
             let first = out.len();
             pads::pads(shell, table, frame, view, out);
