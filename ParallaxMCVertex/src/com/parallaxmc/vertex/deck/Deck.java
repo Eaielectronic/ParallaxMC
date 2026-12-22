@@ -5,6 +5,7 @@ import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.machines.Feel;
 import com.parallaxmc.engine.physics.SimWorld;
+import com.parallaxmc.engine.player.Cushion;
 import com.parallaxmc.engine.player.Session;
 import com.parallaxmc.vertex.Rider;
 import com.parallaxmc.vertex.Seats;
@@ -53,6 +54,7 @@ public final class Deck {
     private static final double NO_FLOOR = 2.5;
     private static final int GROUND_LAG = 3;
     private static final int LANDING_TICKS = 3;
+    private static final double FLY_OUT = 1.5;
     private final Engine e;
     private final ShipSpace space;
     private final Walker.Controls controls = new Walker.Controls();
@@ -170,7 +172,7 @@ public final class Deck {
     }
 
     private boolean able(Player p) {
-        return !VertexModule.of(e).bunks.sleeping(p.getUniqueId()) && p.getGameMode() != GameMode.SPECTATOR && !p.isFlying() && !p.isGliding() && !p.isInsideVehicle() && !p.isSleeping() && !p.isDead() && !p.isSwimming();
+        return !VertexModule.of(e).bunks.sleeping(p.getUniqueId()) && p.getGameMode() != GameMode.SPECTATOR && !p.isGliding() && !p.isInsideVehicle() && !p.isSleeping() && !p.isDead() && !p.isSwimming();
     }
 
     public void tick(SimWorld sw) {
@@ -204,6 +206,13 @@ public final class Deck {
             if (m == Mode.OFF || !able(p)) {
                 continue;
             }
+            if (p.isFlying()) {
+                Structure in = around(sw, p, m);
+                if (in != null && seats().embarkAt(p, in, local(in, p))) {
+                    boarded++;
+                }
+                continue;
+            }
             Structure lad = ladder(sw, p);
             if (lad != null) {
                 if (seats().embark(p, lad, false, true)) {
@@ -233,13 +242,46 @@ public final class Deck {
     }
 
     private void land(Player p, Seats.Seat t, Mode m) {
-        boolean still = m != Mode.ALWAYS && calm(t.s, m) && t.w.onGround && !t.w.climbing;
+        boolean still = m != Mode.ALWAYS && calm(t.s, m) && (t.w.onGround || t.w.flying) && !t.w.climbing;
         t.calm = still ? t.calm + 1 : 0;
         boolean done = t.quit || !t.manual && (m == Mode.OFF || t.s.solid || t.calm >= calmTicks);
         t.landing = done ? t.landing + 1 : 0;
         if (t.landing > LANDING_TICKS) {
             leave(p, t);
         }
+    }
+
+    private static double[] local(Structure s, Player p) {
+        Location l = p.getLocation();
+        double[] at = new double[3];
+        s.localGridOfWorld(l.getX(), l.getY(), l.getZ(), at);
+        return at;
+    }
+
+    private static boolean within(Structure s, double x, double y, double z, double margin) {
+        int[] b = s.bounds(0);
+        return x > b[0] - margin && x < b[3] + 1 + margin && y > b[1] - margin && y < b[4] + 1 + margin && z > b[2] - margin && z < b[5] + 1 + margin;
+    }
+
+    private Structure around(SimWorld sw, Player p, Mode m) {
+        for (Structure s : sw.bodies.values()) {
+            if (!eligible(s, m)) {
+                continue;
+            }
+            double[] at = local(s, p);
+            if (!within(s, at[0], at[1], at[2], 0)) {
+                continue;
+            }
+            ShipSpace hull = space.bind(s);
+            hull.world = false;
+            double depth = at[1] - s.bounds(0)[1] + 1;
+            boolean floor = hull.collide(1, new Walker(at[0], at[1], at[2]).box(at[0], at[1], at[2]), -depth) > -depth + 1e-6;
+            hull.world = true;
+            if (floor) {
+                return s;
+            }
+        }
+        return null;
     }
 
     private boolean grounded(Player p) {
@@ -337,7 +379,7 @@ public final class Deck {
         seats().stand(p, false);
         DeckSync.launch(p, sv[0] + lv.x, sv[1] + Math.max(lv.y, 0), sv[2] + lv.z);
         p.setFallDistance((float) w.fall);
-        if (t.fly) {
+        if (w.flying && p.getAllowFlight()) {
             p.setFlying(true);
         }
         left++;
@@ -366,11 +408,11 @@ public final class Deck {
         t.jumpLatch = false;
         if (jump && !t.jumpHeld) {
             if (t.age - t.jumpEdge <= 7 && p.getAllowFlight()) {
-                t.jumpHeld = true;
-                t.fly = true;
-                return true;
+                w.flying = !w.flying;
+                t.jumpEdge = -100;
+            } else {
+                t.jumpEdge = t.age;
             }
-            t.jumpEdge = t.age;
         }
         t.jumpHeld = jump;
         controls.forward = in.isForward();
@@ -384,6 +426,9 @@ public final class Deck {
         if (landed > 3 && p.getGameMode() != GameMode.CREATIVE) {
             p.damage(Math.ceil(landed - 3));
         }
+        if (p.getAllowFlight() && p.isFlying() != w.flying) {
+            p.setFlying(w.flying);
+        }
         t.lx = (float) w.x;
         t.ly = (float) w.y;
         t.lz = (float) w.z;
@@ -395,11 +440,19 @@ public final class Deck {
             if (!Double.isNaN(t.heading)) {
                 double d = h - t.heading;
                 d = ((d + 540) % 360) - 180;
-                if (Math.abs(d) > 0.01 && Math.abs(d) < 45) {
-                    View.turn(p, (float) d);
+                if (Math.abs(d) < 45) {
+                    t.turning += d;
+                }
+                double now = t.turning / Math.max(1, Cushion.ticks(e, e.sessions.of(p), s));
+                if (Math.abs(now) > 0.01) {
+                    View.turn(p, (float) now);
+                    t.turning -= now;
                 }
             }
             t.heading = h;
+        }
+        if (w.flying) {
+            return !within(s, w.x, w.y, w.z, FLY_OUT);
         }
         ShipSpace hull = space.bind(s);
         hull.world = false;

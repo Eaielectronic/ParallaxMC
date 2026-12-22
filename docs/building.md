@@ -64,7 +64,7 @@ minecraft-compat=26.1.2,26.2
 
 ### Several Minecraft versions
 
-The plugin uses server internals, and their exact method signatures change between Minecraft versions. So each Minecraft version gets its own jars, compiled against that version's server: the same source, a different classpath. The few places where the internals really differ live in `ParallaxMCEngine/src/com/parallaxmc/engine/nms/compat/`. The `*Modern.java` classes there use the 26.3 internals. `build.sh` checks the server bundle, and leaves those classes out when the server doesn't have them (26.1 and 26.2). The other classes in `compat/` pick the right way at startup, so the rest of the code doesn't depend on the version. To build for another version, point `SERVER` at a bundle of that version.
+The plugin uses server internals, and their exact method signatures change between Minecraft versions. So each Minecraft version gets its own jars, compiled against that version's server: the same source, a different classpath. The few places where the internals really differ live in `ParallaxMCEngine/src/com/parallaxmc/engine/nms/compat/`. The `*Modern.java` classes there use the 26.3 internals. `build.sh` checks the server bundle, and leaves those classes out when the server doesn't have them (26.1 and 26.2). The other classes in `compat/` pick the right way at startup, so the rest of the code doesn't depend on the version. To build for another version, point `SERVER` at a bundle of that version. Before a release, run `tools/compat.sh` (after `build.sh`): it compiles the current tree against every version of `minecraft-compat`, in the ignored `ci/` folder.
 
 ### Options
 

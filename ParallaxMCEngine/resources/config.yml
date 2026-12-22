@@ -2,6 +2,7 @@ language: en
 language-per-player: true
 render:
   interpolation: 1
+  aboard-interpolation: 3
   view-distance: 64
   solidify: true
   batch-error: 0.05

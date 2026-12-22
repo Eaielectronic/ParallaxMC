@@ -4,6 +4,7 @@ import com.parallaxmc.engine.machines.Feel;
 import com.parallaxmc.engine.physics.SimWorld;
 import com.parallaxmc.engine.player.Session;
 import java.util.BitSet;
+import java.util.UUID;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -53,6 +54,10 @@ public interface VertexHooks {
 
     default boolean seated(Player p) {
         return false;
+    }
+
+    default Structure aboard(UUID id) {
+        return null;
     }
 
     default boolean sitting(Player p) {

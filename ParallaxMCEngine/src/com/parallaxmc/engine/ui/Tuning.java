@@ -1,5 +1,6 @@
 package com.parallaxmc.engine.ui;
 
+import com.parallaxmc.engine.player.Cushion;
 import com.parallaxmc.engine.Engine;
 import com.parallaxmc.engine.Lang;
 import com.parallaxmc.engine.Prof;
@@ -73,6 +74,7 @@ final class Tuning {
         String v = args[2];
         switch (k) {
             case "carry" -> e.carryMode = v.equalsIgnoreCase("off") ? "off" : "velocity";
+            case "aboard" -> Cushion.aboard = Math.max(0, Math.min(10, commands.parseInt(v, Cushion.aboard)));
             case "interp" -> e.interp = Math.max(0, Math.min(10, commands.parseInt(v, e.interp)));
             case "rotateview" -> e.rotateView = Boolean.parseBoolean(v);
             case "slots" -> e.slots = Math.max(0, Math.min(255, commands.parseInt(v, e.slots)));

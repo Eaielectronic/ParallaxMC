@@ -22,6 +22,7 @@ public final class Watch implements Session.Part {
     public static final float[] RANGE = {0.6f, 1f, 1.4f};
     public static final double[] TIERS = {0.5, 1.0, 1.6};
     public final HashMap<Structure, Lod> lods = new HashMap<>();
+    public final HashMap<Structure, Integer> cushions = new HashMap<>();
     public int quality = -1;
 
     public int quality(Player p) {
@@ -44,11 +45,13 @@ public final class Watch implements Session.Part {
     public static void drop(Session s, Structure st) {
         if (s.render instanceof Watch w) {
             w.lods.remove(st);
+            w.cushions.remove(st);
         }
     }
 
     @Override
     public void forget() {
         lods.clear();
+        cushions.clear();
     }
 }

@@ -4,6 +4,7 @@ import com.parallaxmc.engine.DisplayPart;
 import com.parallaxmc.engine.Structure;
 import com.parallaxmc.engine.nms.Frame;
 import com.parallaxmc.engine.nms.Net;
+import com.parallaxmc.engine.player.Cushion;
 import com.parallaxmc.engine.player.Session;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.Map;
@@ -237,8 +238,28 @@ final class Motion {
         }
     }
 
+    void cushion(Session v, Watch wv, Structure s) {
+        int usual = s.interp < 0 ? renderer.e.interp : s.interp;
+        int want = Cushion.ticks(renderer.e, v, s);
+        int had = wv.cushions.getOrDefault(s, usual);
+        if (want == had && (want == usual || s.interpFrame == null)) {
+            return;
+        }
+        v.out.add(Net.data(s.rootId, Net.root(want)));
+        v.out.addAll(interpolation(s, want));
+        if (want == usual) {
+            wv.cushions.remove(s);
+        } else {
+            wv.cushions.put(s, want);
+        }
+    }
+
     Frame interpBack(Structure s) {
-        var vals = Net.interpolation(s.interp < 0 ? renderer.e.interp : s.interp);
+        return interpolation(s, s.interp < 0 ? renderer.e.interp : s.interp);
+    }
+
+    private static Frame interpolation(Structure s, int ticks) {
+        var vals = Net.interpolation(ticks);
         Frame l = new Frame(s.riderIds.length);
         for (int id : s.riderIds) {
             l.add(Net.data(id, vals));

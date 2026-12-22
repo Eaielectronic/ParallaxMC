@@ -24,6 +24,7 @@ A few things to know:
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `render.interpolation` | int | `1` | How many ticks the clients use to interpolate display transforms. Range 0 to 10 with `tune`. |
+| `render.aboard-interpolation` | int | `3` | The same setting, for the structure a player is standing on in deck mode. A higher value hides late packets, so walking aboard stays smooth, and shows the structure slightly later (about 50 ms per tick). `1` turns the margin off. Range 0 to 10 with `tune`. |
 | `render.view-distance` | number | `64` | In blocks. A player gets a structure shown when they're closer than this, and it's removed again once they're more than this plus 8 blocks away. |
 | `render.solidify` | bool | `true` | A structure that has been asleep for more than 30 ticks, has no display model parts, and sits on the block grid gets sent as real blocks. |
 | `render.batch-error` | float | `0.05` | How much orientation error is tolerated when batching predicted rotations. A higher value sends fewer rotation packets, with slightly less exact motion. The menu clamps it between 0.01 and 0.5. |

@@ -13,9 +13,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.RedstoneSide;
 
 final class Relays {
@@ -88,6 +88,16 @@ final class Relays {
         }
     }
 
+    static EnumProperty<RedstoneSide> side(Direction d) {
+        return switch (d) {
+            case NORTH -> BlockStateProperties.NORTH_REDSTONE;
+            case SOUTH -> BlockStateProperties.SOUTH_REDSTONE;
+            case EAST -> BlockStateProperties.EAST_REDSTONE;
+            case WEST -> BlockStateProperties.WEST_REDSTONE;
+            default -> throw new IllegalArgumentException(d.toString());
+        };
+    }
+
     void shapes(Structure s) {
         if (!s.anyOrient()) {
             return;
@@ -108,7 +118,7 @@ final class Relays {
                 BlockPos n = at.relative(d);
                 BlockState ns = level.getBlockState(n);
                 boolean real = !BlockCompat.wire(ns) && !(Proxies.isProxy(ns) && yard.proxies.at(s, n) && !g.component(n, s.plot));
-                sides.put(d, real ? now.getValue(RedstoneWireBlock.PROPERTY_BY_DIRECTION.get(d)) : RedstoneSide.NONE);
+                sides.put(d, real ? now.getValue(side(d)) : RedstoneSide.NONE);
             }
             for (WireGraph.Link l : g.links(i)) {
                 sides.put(l.side(), l.kind());
@@ -127,7 +137,7 @@ final class Relays {
             BlockState want = now;
             if (linked > 0) {
                 for (Direction d : Direction.Plane.HORIZONTAL) {
-                    want = want.setValue(RedstoneWireBlock.PROPERTY_BY_DIRECTION.get(d), sides.get(d));
+                    want = want.setValue(side(d), sides.get(d));
                 }
             }
             if (want != now) {

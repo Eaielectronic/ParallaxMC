@@ -187,6 +187,7 @@ Link kinds, and the names that select them:
 |---|---|---|---|
 | `carry` | string | `velocity`, `off` | `carry.mode` |
 | `interp` | int | 0 to 10 | `render.interpolation` |
+| `aboard` | int | 0 to 10 | `render.aboard-interpolation` |
 | `rotateview` | bool | | `carry.rotate-view` |
 | `slots` | int | 0 to 255 | `colliders.per-player` |
 | `slotradius` | number | | `colliders.radius` |

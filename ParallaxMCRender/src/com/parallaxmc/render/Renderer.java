@@ -220,6 +220,9 @@ public final class Renderer {
                         motion.rotate(v, wv, s, p, x, y, z, d, sw.tick);
                     }
                 }
+                if (e.passengers) {
+                    motion.cushion(v, wv, s);
+                }
             }
         }
         for (Structure s : sw.bodies.values()) {

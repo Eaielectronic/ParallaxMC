@@ -10,6 +10,7 @@ import com.parallaxmc.engine.nms.Frame;
 import com.parallaxmc.engine.nms.Net;
 import com.parallaxmc.engine.physics.Cmd;
 import com.parallaxmc.engine.physics.SimWorld;
+import com.parallaxmc.engine.player.Cushion;
 import com.parallaxmc.engine.player.Session;
 import com.parallaxmc.vertex.deck.Walker;
 import com.parallaxmc.vertex.nms.DeckSync;
@@ -60,13 +61,13 @@ public final class Seats {
         public int slow;
         public float yawBias;
         public final Set<Session> shown = new HashSet<>();
+        public final Map<Session, Integer> cushions = new HashMap<>();
+        public double turning;
         public final double[] ent = new double[3];
-        public final double[] seen = new double[3];
         public float[] fwd;
         public int age;
         public int jumpEdge = -100;
         public boolean jumpHeld;
-        public boolean fly;
         public boolean jumpLatch;
         public long block = Long.MIN_VALUE;
 
@@ -150,6 +151,11 @@ public final class Seats {
 
     public boolean seated(UUID id) {
         return byPlayer.containsKey(id);
+    }
+
+    public Structure aboard(UUID id) {
+        Seat t = byPlayer.get(id);
+        return t == null ? null : t.s;
     }
 
     public boolean sitting(UUID id) {
@@ -365,6 +371,7 @@ public final class Seats {
     public void forgetViewer(Session v) {
         for (Seat t : byPlayer.values()) {
             t.shown.remove(v);
+            t.cushions.remove(v);
         }
     }
 
@@ -387,7 +394,6 @@ public final class Seats {
         sp.level().getChunkSource().move(sp);
     }
 
-    private static final int LERP_STEPS = 3;
     private static final double[] EMBARK_LIFTS = {0.6, 0.4, 0.25, 0.1, 0.02};
     private static final double[] RECOVER_LIFTS = {0, 0.02, 0.1, 0.25, 0.6};
     private static final int UNSTICK_STEPS = 6;
@@ -475,6 +481,7 @@ public final class Seats {
         Seat t = new Seat(s, p, Kinds.nextId(s.world.world), at, at.clone(), false);
         t.walker = true;
         t.w = w;
+        w.flying = p.isFlying();
         t.manual = manual;
         byPlayer.put(p.getUniqueId(), t);
         Rider v = Rider.of(engine.sessions.of(p), engine.slots);
@@ -532,17 +539,13 @@ public final class Seats {
 
     private void show(Seat t, Player p, double[] foot) {
         Structure s = t.s;
-        int interp = s.interp < 0 ? engine.interp : s.interp;
-        double lead = Math.max(0, LERP_STEPS - interp);
         Vector3f arm = new Vector3f((float) (foot[0] - s.px), (float) (foot[1] - s.py), (float) (foot[2] - s.pz));
         Vector3f spin = new Vector3f(s.ax, s.ay, s.az).cross(arm);
         Vector3f walk = s.quat().transform(new Vector3f((float) t.w.vx, t.w.onGround ? 0f : (float) t.w.vy, (float) t.w.vz));
-        t.seen[0] = foot[0] + lead * ((s.lx + spin.x) / 20.0 + walk.x);
-        t.seen[1] = foot[1] + lead * ((s.ly + spin.y) / 20.0 + walk.y);
-        t.seen[2] = foot[2] + lead * ((s.lz + spin.z) / 20.0 + walk.z);
         for (Player o : DeckSync.viewers(p)) {
             Session vs = engine.sessions.get(o);
-            Packet<ClientGamePacketListener> pk = DeckSync.position(p, t.seen[0], t.seen[1], t.seen[2], t.w.onGround);
+            double lead = vs == null ? 0 : Math.max(0, Cushion.VANILLA - Cushion.ticks(engine, vs, s));
+            Packet<ClientGamePacketListener> pk = DeckSync.position(p, foot[0] + lead * ((s.lx + spin.x) / 20.0 + walk.x), foot[1] + lead * ((s.ly + spin.y) / 20.0 + walk.y), foot[2] + lead * ((s.lz + spin.z) / 20.0 + walk.z), t.w.onGround);
             DeckSync.watch(o);
             if (vs != null) {
                 vs.out.add(pk);
@@ -565,14 +568,19 @@ public final class Seats {
                 continue;
             }
             double[] e = t.ent;
+            int cushion = Cushion.ticks(engine, v, t.s);
+            Integer had = t.cushions.put(v, cushion);
             if (t.shown.add(v)) {
                 v.out.add(Net.spawn(t.entityId, Kinds.ITEM_DISPLAY, e[0], e[1], e[2]));
-                v.out.add(Net.data(t.entityId, Net.root(t.s.interp < 0 ? engine.interp : t.s.interp)));
+                v.out.add(Net.data(t.entityId, Net.root(cushion)));
                 v.out.add(Net.passengers(t.entityId, t.playerId));
                 if (t.w != null && !t.manual) {
                     v.out.add(Net.clearActionBar());
                 }
             } else {
+                if (had == null || had != cushion) {
+                    v.out.add(Net.data(t.entityId, Net.root(cushion)));
+                }
                 v.out.add(Net.teleport(t.entityId, e[0], e[1], e[2]));
                 if (t.age % 20 == 1) {
                     v.out.add(Net.passengers(t.entityId, t.playerId));

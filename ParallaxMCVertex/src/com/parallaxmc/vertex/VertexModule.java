@@ -19,6 +19,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.logging.Level;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.monster.Shulker;
@@ -273,6 +274,11 @@ public final class VertexModule implements VertexHooks {
         if (v != null) {
             v.hoverUntil = Math.max(v.hoverUntil, Bukkit.getCurrentTick() + ticks);
         }
+    }
+
+    @Override
+    public Structure aboard(UUID id) {
+        return seats.aboard(id);
     }
 
     @Override

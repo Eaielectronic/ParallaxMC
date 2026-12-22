@@ -169,6 +169,7 @@ public final class Engine {
     public void load(FileConfiguration c) {
         cleanup.load(c);
         interp = c.getInt("render.interpolation", interp);
+        com.parallaxmc.engine.player.Cushion.load(c);
         passengers = !"individual".equalsIgnoreCase(c.getString("render.mode", "passengers"));
         solidify = c.getBoolean("render.solidify", solidify);
         viewDistance = c.getDouble("render.view-distance", viewDistance);
