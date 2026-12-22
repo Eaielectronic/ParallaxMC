@@ -171,7 +171,7 @@ impl Vertex {
     }
 
     fn diag_players(&self, world: &World, rev: &HashMap<(usize, RigidBodyHandle), String>) {
-        let ids: Vec<i32> = world.order.clone();
+        let ids: Vec<i32> = world.live.clone();
         for (pid, p) in self.players.iter() {
             let foot = p.pos;
             let proxy = p.proxy.map(|(h, _)| {

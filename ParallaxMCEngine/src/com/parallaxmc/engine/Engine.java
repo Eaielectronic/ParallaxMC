@@ -282,7 +282,7 @@ public final class Engine {
 
     private void drop(Structure s) {
         SimWorld sw = s.world;
-        sw.bodies.remove(s.id);
+        sw.drop(s);
         sw.cmd().body(Cmd.BODY_REMOVE, s.id);
         retire(sw, s.allIds);
         render.removed(s);
@@ -343,7 +343,7 @@ public final class Engine {
     }
 
     public void tick() {
-        Prof.tick(Bukkit.getCurrentTick());
+        Prof.tick();
         long t0 = System.nanoTime();
         long packets = 0;
         Arrays.fill(phase, 0);
@@ -447,7 +447,7 @@ public final class Engine {
         boolean diag = DiagLog.on();
         if (dt > (diag ? 8_000_000L : 40_000_000L) && System.currentTimeMillis() - lastSlowLog > (diag ? 1000 : 60_000)) {
             lastSlowLog = System.currentTimeMillis();
-            plugin.getLogger().info(Lang.f("engine.engine.tick_lent_attente_natif_comportements", dt / 1e6, phase[0] / 1e6, phase[1] / 1e6, phase[2] / 1e6, packets, phase[3] / 1e6, phase[4] / 1e6));
+            plugin.getLogger().info(Lang.f("engine.engine.tick_lent_attente_natif_comportements", dt / 1e6, phase[0] / 1e6, phase[1] / 1e6, phase[2] / 1e6, packets, phase[3] / 1e6, phase[4] / 1e6) + " [" + Prof.slowest(4) + "]");
         }
     }
 

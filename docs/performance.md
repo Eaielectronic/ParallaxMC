@@ -20,6 +20,7 @@ A structure that has been at rest for more than 30 ticks, has no display model p
 
 A moving display needs its orientation updated on the client. Instead of one packet per tick, the plugin sends orientation updates ahead of time, with a prediction for the next ticks.
 
+- Trajectories. Near players, the plugin sends a small piece of trajectory, up to 16 ticks long, and the client plays it back. A new piece is sent when the current one is about to end, or as soon as it would drift more than 2 cm from the real pose. The steadier the motion, the fewer packets. In steady flight, a house drawn with 872 displays needs about 2,000 display packets per second, where one update per tick took more than 14,000. A packet that arrives late no longer causes a jerk, since the client already knows the rest of the path.
 - Batching. The plugin sends a rotation packet every few ticks, and the client extrapolates in between. The gap is the longest one, up to 8 ticks, that keeps the predicted orientation error within `render.batch-error` (default 0.05). A higher value sends fewer packets, with slightly less exact motion. The prediction tolerance setting in the menu changes it.
 - Exact motion near players. Batching is turned off for a structure that moves in a straight line while a player is within its radius plus 6 blocks. So nearby players see exact motion.
 
@@ -60,6 +61,12 @@ The native physics engine decides how much work each structure needs, based on h
 | Frozen | Beyond `lod.sim-radius` (128) | Not simulated. Sent once with the `frozen` state, and nothing else until a player comes closer. |
 
 Both thresholds have an 8 block margin. That way a structure doesn't flip between tiers at a border. Structures at rest sleep inside the physics engine and cost very little.
+
+A frozen structure is left out of every per-tick loop of the native engine, so a world can hold a lot of them. With 1,120 frozen structures and one flying, the native step takes about 1 ms.
+
+The terrain in front of a moving structure is requested about 0.75 seconds ahead. Before, it was requested on arrival, and the structure stopped for one tick each time it entered a new chunk section, which felt like a small brake for the people aboard.
+
+The hidden world that runs the machines of the structures loads its chunks in the background when a player gets close, so flying past a distant structure no longer freezes the server.
 
 Structures beyond `render.view-distance` aren't sent to a player at all. They get removed from that player's view once they're more than 8 blocks past the view distance.
 
@@ -133,8 +140,11 @@ Changes made with `/parallax tune` take effect straight away, but they're lost o
 
 - The main thread: average and maximum time per tick, and packets sent per tick.
 - The time per tick in each phase: waiting for the native step, behaviours, frame, entries and launch.
+- The most expensive sections of the plugin, with their average and their worst tick.
 - For each world: the number of bodies (total, active, sleeping, frozen), the loaded terrain sections, the average, last and maximum native step time, and the most expensive native profile entries.
 - Cleanup runs of retired entity ids and ghost slots.
 - JVM heap usage and maximum heap, server TPS and average tick time.
+
+When a tick takes more than 40 ms, the console gets one line, at most once a minute, that names the slowest sections in brackets. If the sections change every time, the pause usually comes from Java's memory cleanup and not from the plugin.
 
 A structure that costs more than you'd expect usually shows up as a high native step time (too many active bodies, or too many contacts), or as high packet counts (too many visible displays).

@@ -20,10 +20,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -34,7 +38,7 @@ import org.bukkit.entity.Player;
 public final class Handles {
     public static final int MAX = 24;
     public static final double RANGE = 6.5;
-
+    private static final int RESYNC = 600;
 
     private static final class Slot {
         int id;
@@ -45,6 +49,15 @@ public final class Handles {
         double z;
         float w;
         float h;
+        final VecDeltaCodec codec = new VecDeltaCodec();
+        int moves;
+
+        Packet<ClientGamePacketListener> to(double tx, double ty, double tz) {
+            Vec3 p = new Vec3(tx, ty, tz);
+            Packet<ClientGamePacketListener> m = ++moves % RESYNC == 0 ? null : Net.move(codec, id, p);
+            codec.setBase(p);
+            return m == null ? Net.sync(id, tx, ty, tz) : m;
+        }
     }
 
     private static final class View {
@@ -201,19 +214,23 @@ public final class Handles {
                 sl.s = s;
                 sl.voxel = i;
                 v.slots.put(en.getKey(), sl);
+                sl.x = x;
+                sl.y = y;
+                sl.z = z;
+                sl.codec.setBase(new Vec3(x, y, z));
                 out.add(Net.spawn(sl.id, Kinds.INTERACTION, x, y, z));
                 out.add(Net.data(sl.id, new Meta().put(Net.HIT_WIDTH, w).put(Net.HIT_HEIGHT, h).put(Net.HIT_RESPONSE, true)));
             } else {
                 if (Math.abs(sl.x - x) + Math.abs(sl.y - y) + Math.abs(sl.z - z) > 0.004) {
-                    out.add(Net.sync(sl.id, x, y, z));
+                    out.add(sl.to(x, y, z));
+                    sl.x = x;
+                    sl.y = y;
+                    sl.z = z;
                 }
                 if (sl.w != w || sl.h != h) {
                     out.add(Net.data(sl.id, new Meta().put(Net.HIT_WIDTH, w).put(Net.HIT_HEIGHT, h)));
                 }
             }
-            sl.x = x;
-            sl.y = y;
-            sl.z = z;
             sl.w = w;
             sl.h = h;
         }

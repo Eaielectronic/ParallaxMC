@@ -64,26 +64,24 @@ public final class Ambience {
             if (players.isEmpty()) {
                 continue;
             }
+            Location[] at = players.stream().map(Player::getLocation).toArray(Location[]::new);
+            List<Player> near = new ArrayList<>(2);
             for (Structure s : sw.bodies.values()) {
                 if (!s.hasInfo || s.solid) {
                     continue;
                 }
-                int[] idx = of(s);
-                if (idx.length == 0) {
-                    continue;
-                }
-                List<Player> near = new ArrayList<>(2);
-                for (Player p : players) {
-                    Location l = p.getLocation();
-                    double dx = l.getX() - s.px, dy = l.getY() - s.py, dz = l.getZ() - s.pz;
-                    double reach = RANGE + s.radius;
+                near.clear();
+                double reach = RANGE + s.radius;
+                for (int i = 0; i < at.length; i++) {
+                    double dx = at[i].getX() - s.px, dy = at[i].getY() - s.py, dz = at[i].getZ() - s.pz;
                     if (dx * dx + dy * dy + dz * dz < reach * reach) {
-                        near.add(p);
+                        near.add(players.get(i));
                     }
                 }
                 if (near.isEmpty()) {
                     continue;
                 }
+                int[] idx = of(s);
                 int budget = 48;
                 for (int i : idx) {
                     if (i >= s.n || budget <= 0) {

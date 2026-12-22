@@ -30,7 +30,8 @@ impl World {
     }
 
     pub(super) fn keep_heaps_asleep(&mut self) {
-        for b in self.bodies.values() {
+        for id in self.live.iter() {
+            let b = &self.bodies[id];
             if b.heaped {
                 let rb = &mut self.lanes[b.lane].bodies[b.handle];
                 if !rb.is_sleeping() {
@@ -60,19 +61,25 @@ impl World {
             self.unsettle_for(id, why);
         }
         let jointed: HashSet<i32> = self.joints.values().flat_map(|j| [j.a, j.b]).collect();
-        let index = self.handle_index();
-        let mut ready: Vec<i32> = Vec::new();
-        for &id in &self.order {
+        let mut still: Vec<i32> = Vec::new();
+        for &id in &self.live {
             let b = &self.bodies[&id];
             if b.heaped || b.tier == 2 || b.waiting || !(self.tick + id as u32).is_multiple_of(SETTLE_EVERY) || b.voxel_count > SETTLE_VOXELS || jointed.contains(&id) || b.aero.is_some() {
                 continue;
             }
-            let w = &self.lanes[b.lane];
-            let rb = &w.bodies[b.handle];
-            if rb.is_dynamic() && (rb.is_sleeping() || b.calm >= super::solve::CALM_TICKS) && Self::in_heap(w, b.collider, b.lane, &index, &self.bodies) {
-                ready.push(id);
+            let rb = &self.lanes[b.lane].bodies[b.handle];
+            if rb.is_dynamic() && (rb.is_sleeping() || b.calm >= super::solve::CALM_TICKS) {
+                still.push(id);
             }
         }
+        if still.is_empty() {
+            return;
+        }
+        let index = self.handle_index();
+        let ready: Vec<i32> = still.into_iter().filter(|id| {
+            let b = &self.bodies[id];
+            Self::in_heap(&self.lanes[b.lane], b.collider, b.lane, &index, &self.bodies)
+        }).collect();
         for id in ready {
             let b = self.bodies.get_mut(&id).unwrap();
             b.heaped = true;
@@ -86,7 +93,7 @@ impl World {
     }
 
     fn handle_index(&self) -> HashMap<(usize, RigidBodyHandle), i32> {
-        self.order.iter().map(|id| {
+        self.live.iter().map(|id| {
             let b = &self.bodies[id];
             ((b.lane, b.handle), *id)
         }).collect()
@@ -94,7 +101,7 @@ impl World {
 
     fn bumped(&self, proxies: &HashSet<RigidBodyHandle>) -> Vec<(i32, &'static str)> {
         let mut hits: Vec<(usize, ColliderHandle, &'static str)> = Vec::new();
-        for &id in &self.order {
+        for &id in &self.live {
             let b = &self.bodies[&id];
             if b.heaped {
                 continue;
@@ -144,7 +151,7 @@ impl World {
     }
 
     fn swept_by_kinematics(&self) -> Vec<i32> {
-        let movers: Vec<(DVec3, DVec3)> = self.order.iter().filter_map(|id| {
+        let movers: Vec<(DVec3, DVec3)> = self.live.iter().filter_map(|id| {
             let b = &self.bodies[id];
             let rb = &self.lanes[b.lane].bodies[b.handle];
             (rb.is_kinematic() && (rb.linvel().length() > SPIN_EPS || rb.angvel().length() > SPIN_EPS)).then(|| self.world_aabb(b, 0.1))
@@ -152,7 +159,7 @@ impl World {
         if movers.is_empty() {
             return Vec::new();
         }
-        self.order.iter().copied().filter(|id| {
+        self.live.iter().copied().filter(|id| {
             let b = &self.bodies[id];
             if !b.heaped {
                 return false;

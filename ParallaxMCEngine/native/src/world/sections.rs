@@ -1,13 +1,33 @@
 use super::*;
 
+const ROUNDING: f64 = 0.5;
+const RETRY_BLOCKING: u32 = 4;
+const RETRY_AHEAD: u32 = 20;
+const AHEAD: f32 = 0.75;
+const AHEAD_MAX: f32 = 32.0;
+
 impl World {
+    fn section_span(&self, mins: Vec3, maxs: Vec3) -> (IVec3, IVec3) {
+        ((self.to_world(mins) / 16.0).floor().as_ivec3(), (self.to_world(maxs) / 16.0).floor().as_ivec3())
+    }
+
+    fn sections_in((lo, hi): (IVec3, IVec3), mut each: impl FnMut(IVec3)) {
+        for y in lo.y..=hi.y {
+            for z in lo.z..=hi.z {
+                for x in lo.x..=hi.x {
+                    each(IVec3::new(x, y, z));
+                }
+            }
+        }
+    }
+
     pub(super) fn terrain_needs(&mut self) {
         let mut settle: Vec<i32> = Vec::new();
         let mut budget = self.cfg.max_requests;
         let tick = self.tick;
-        let mut need: Vec<IVec3> = Vec::new();
-        for i in 0..self.order.len() {
-            let id = self.order[i];
+        let mut need: Vec<(IVec3, bool)> = Vec::new();
+        for i in 0..self.live.len() {
+            let id = self.live[i];
             let b = &self.bodies[&id];
             let enabled_tier = b.tier != 2;
             let rb = &self.lanes[b.lane].bodies[b.handle];
@@ -18,54 +38,48 @@ impl World {
             if enabled_tier && ((dynamic && !(resting && !b.waiting)) || kin_moving) {
                 let aabb = self.lanes[b.lane].colliders[b.collider].compute_aabb();
                 let dt = if b.lane == 0 { 0.05 } else { 0.05 * self.cfg.slow_period as f32 };
-                let margin = 1.5 + rb.linvel().length() * dt * 3.0;
-                let mins = self.to_world(aabb.mins - Vec3::splat(margin));
-                let maxs = self.to_world(aabb.maxs + Vec3::splat(margin));
-                let smin = (mins / 16.0).floor().as_ivec3();
-                let smax = (maxs / 16.0).floor().as_ivec3();
+                let margin = Vec3::splat(1.5 + rb.linvel().length() * dt * 3.0);
+                let now = self.section_span(aabb.mins - margin, aabb.maxs + margin);
+                let ahead = {
+                    let shift = (rb.linvel() * AHEAD).clamp_length_max(AHEAD_MAX);
+                    let sweep = rb.angvel().length() * b.radius * AHEAD;
+                    let (lo, hi) = (rb.center_of_mass() - Vec3::splat(b.radius), rb.center_of_mass() + Vec3::splat(b.radius));
+                    let mins = aabb.mins.min((aabb.mins - Vec3::splat(sweep)).max(lo)) - margin;
+                    let maxs = aabb.maxs.max((aabb.maxs + Vec3::splat(sweep)).min(hi)) + margin;
+                    self.section_span(mins.min(mins + shift), maxs.max(maxs + shift))
+                };
                 need.clear();
-                for sy in smin.y..=smax.y {
-                    for sz in smin.z..=smax.z {
-                        for sx in smin.x..=smax.x {
-                            need.push(IVec3::new(sx, sy, sz));
-                        }
+                Self::sections_in(now, |k| need.push((k, true)));
+                Self::sections_in(ahead, |k| {
+                    if k.cmplt(now.0).any() || k.cmpgt(now.1).any() {
+                        need.push((k, false));
                     }
-                }
-                for key in need.iter() {
+                });
+                for (key, blocking) in need.iter() {
                     if let Some(s) = self.sections.get_mut(key) {
                         s.last_used = tick;
-                    } else {
-                        waiting = true;
-                        let due = match self.requested.get(key) {
-                            Some(t) => tick.wrapping_sub(*t) > 40,
-                            None => true,
-                        };
-                        if due && budget > 0 {
-                            budget -= 1;
-                            self.requested.insert(*key, tick);
-                            let s = self.out.begin(OUT_SECTION_REQ);
-                            self.out.i32(key.x);
-                            self.out.i32(key.y);
-                            self.out.i32(key.z);
-                            self.out.end(s);
-                        }
+                        continue;
+                    }
+                    waiting |= *blocking;
+                    let due = self.requested.get(key).is_none_or(|t| tick.wrapping_sub(*t) > if *blocking { RETRY_BLOCKING } else { RETRY_AHEAD });
+                    if due && budget > 0 {
+                        budget -= 1;
+                        self.requested.insert(*key, tick);
+                        let s = self.out.begin(OUT_SECTION_REQ);
+                        self.out.i32(key.x);
+                        self.out.i32(key.y);
+                        self.out.i32(key.z);
+                        self.out.end(s);
                     }
                 }
             } else if enabled_tier && dynamic && tick.is_multiple_of(20) {
                 let aabb = self.lanes[b.lane].colliders[b.collider].compute_aabb();
-                let mins = self.to_world(aabb.mins - Vec3::splat(1.5));
-                let maxs = self.to_world(aabb.maxs + Vec3::splat(1.5));
-                let smin = (mins / 16.0).floor().as_ivec3();
-                let smax = (maxs / 16.0).floor().as_ivec3();
-                for sy in smin.y..=smax.y {
-                    for sz in smin.z..=smax.z {
-                        for sx in smin.x..=smax.x {
-                            if let Some(s) = self.sections.get_mut(&IVec3::new(sx, sy, sz)) {
-                                s.last_used = tick;
-                            }
-                        }
+                let span = self.section_span(aabb.mins - Vec3::splat(1.5), aabb.maxs + Vec3::splat(1.5));
+                Self::sections_in(span, |k| {
+                    if let Some(s) = self.sections.get_mut(&k) {
+                        s.last_used = tick;
                     }
-                }
+                });
             }
             let b = self.bodies.get_mut(&id).unwrap();
             let waiting = waiting && dynamic;
@@ -97,6 +111,16 @@ impl World {
         }
     }
 
+    fn touches(&self, b: &Body, lo: DVec3, hi: DVec3) -> bool {
+        let at = self.body_world_pose(b).0;
+        if at.distance(at.clamp(lo, hi)) > b.radius as f64 + ROUNDING {
+            return false;
+        }
+        let aabb = self.lanes[b.lane].colliders[b.collider].compute_aabb();
+        let (mn, mx) = (self.to_world(aabb.mins), self.to_world(aabb.maxs));
+        mx.x >= lo.x && mn.x <= hi.x && mx.y >= lo.y && mn.y <= hi.y && mx.z >= lo.z && mn.z <= hi.z
+    }
+
     pub(super) fn insert_section(&mut self, key: IVec3, mut sec: Section) {
         self.requested.remove(&key);
         let tick = self.tick;
@@ -123,11 +147,7 @@ impl World {
         let mut woken: Vec<i32> = Vec::new();
         for id in ids {
             let b = &self.bodies[&id];
-            let aabb = self.lanes[b.lane].colliders[b.collider].compute_aabb();
-            let mn = self.to_world(aabb.mins);
-            let mx = self.to_world(aabb.maxs);
-            let near = mx.x >= lo.x && mn.x <= hi.x && mx.y >= lo.y && mn.y <= hi.y && mx.z >= lo.z && mn.z <= hi.z;
-            if b.waiting || near {
+            if b.waiting || self.touches(b, lo, hi) {
                 let (lane, handle) = (b.lane, b.handle);
                 if self.lanes[lane].bodies[handle].is_sleeping() {
                     woken.push(id);
@@ -158,10 +178,7 @@ impl World {
                 if !rb.is_dynamic() || b.tier == 2 {
                     continue;
                 }
-                let aabb = self.lanes[b.lane].colliders[b.collider].compute_aabb();
-                let mn = self.to_world(aabb.mins);
-                let mx = self.to_world(aabb.maxs);
-                if mx.x < lo.x || mn.x > hi.x || mx.y < lo.y || mn.y > hi.y || mx.z < lo.z || mn.z > hi.z {
+                if !self.touches(b, lo, hi) {
                     continue;
                 }
                 self.lanes[b.lane].bodies[b.handle].wake_up(true);

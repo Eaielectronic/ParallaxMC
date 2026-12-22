@@ -8,7 +8,9 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
@@ -42,7 +44,8 @@ final class PlotChunks {
                 continue;
             }
             boolean near = false;
-            double r = reach + s.radius;
+            boolean asleep = dormant.contains(s.plot);
+            double r = reach + s.radius + (asleep ? 0 : LEAVE);
             for (Player p : s.world.world.getPlayers()) {
                 double dx = p.getLocation().getX() - s.px, dz = p.getLocation().getZ() - s.pz;
                 if (dx * dx + dz * dz < r * r) {
@@ -50,10 +53,9 @@ final class PlotChunks {
                     break;
                 }
             }
-            boolean asleep = dormant.contains(s.plot);
             if (near || s.state != 2 || yard.dirty.contains(s.plot) || yard.scanner.pending.containsKey(s.plot)) {
                 if (asleep) {
-                    force(s);
+                    wake(s);
                 }
                 continue;
             }
@@ -64,10 +66,30 @@ final class PlotChunks {
         }
     }
 
+    private static final double LEAVE = 32;
+    private final IntOpenHashSet waking = new IntOpenHashSet();
+
+    private void wake(Structure s) {
+        int plot = s.plot;
+        if (!waking.add(plot)) {
+            return;
+        }
+        World w = yard.world(s);
+        List<CompletableFuture<Chunk>> loads = new ArrayList<>();
+        for (long k : wanted(s)) {
+            loads.add(w.getChunkAtAsync((int) (k >> 32), (int) k));
+        }
+        CompletableFuture.allOf(loads.toArray(new CompletableFuture[0])).whenComplete((done, error) -> {
+            waking.remove(plot);
+            if (error == null && yard.owners.get(plot) == s && dormant.contains(plot)) {
+                force(s);
+            }
+        });
+    }
+
     final Map<Integer, LongOpenHashSet> forced = new HashMap<>();
 
-    void force(Structure s) {
-        dormant.remove(s.plot);
+    private LongOpenHashSet wanted(Structure s) {
         LongOpenHashSet want = new LongOpenHashSet();
         int[] b = s.bounds(1);
         for (int cx = (Plots.originX(s.plot) + b[0]) >> 4; cx <= (Plots.originX(s.plot) + b[3]) >> 4; cx++) {
@@ -94,6 +116,12 @@ final class PlotChunks {
                 }
             }
         }
+        return want;
+    }
+
+    void force(Structure s) {
+        dormant.remove(s.plot);
+        LongOpenHashSet want = wanted(s);
         LongOpenHashSet had = forced.getOrDefault(s.plot, new LongOpenHashSet());
         for (long k : want) {
             if (!had.contains(k)) {

@@ -429,3 +429,32 @@ fn stairs_boxes_allow_step() {
     let first = boxes.iter().filter(|s| s.contains("top=11.50")).count();
     assert!(first > 0, "{:#?}", boxes);
 }
+
+#[test]
+fn flying_body_never_stops_for_new_terrain() {
+    let mut e = Engine::new();
+    let mut w = Writer::default();
+    material(&mut w, 1, 700.0);
+    body(&mut w, 1, 0, 0, [0.0, 60.0, 0.0], [9, 7, 9], 1);
+    let mut inbox = std::collections::VecDeque::from([Writer::default()]);
+    let mut cmd = w;
+    let mut stops = Vec::new();
+    for t in 0..240 {
+        let at = if t == 0 { [4.0, 60.0, 4.0] } else { com(&e, 1) };
+        players(&mut cmd, &[(7, at, false)]);
+        if t > 0 {
+            let (lane, handle) = (e.bodies[&1].lane, e.bodies[&1].handle);
+            e.lanes[lane].bodies[handle].set_linvel(rapier3d::glamx::Vec3::new(9.0, 0.5, -7.0), true);
+        }
+        e.step(&cmd.buf).unwrap();
+        if t > 20 && e.bodies[&1].waiting {
+            stops.push(t);
+        }
+        let mut reply = Writer::default();
+        answer(&e, &mut reply, 0);
+        inbox.push_back(reply);
+        cmd = inbox.pop_front().unwrap();
+    }
+    assert!(stops.is_empty(), "figé en attendant le terrain aux ticks {stops:?}");
+    assert!(com(&e, 1)[0] > 90.0, "{:?}", com(&e, 1));
+}

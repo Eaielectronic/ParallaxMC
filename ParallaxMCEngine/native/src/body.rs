@@ -262,6 +262,15 @@ pub struct Body {
     pub born: u32,
     pub extra_mass: (f32, Option<RigidBodyHandle>),
     pub aero: Option<Box<Aero>>,
+    pub hull: Option<Hull>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Hull {
+    pub lane: usize,
+    pub at: Pose,
+    pub mins: Vec3,
+    pub maxs: Vec3,
 }
 
 

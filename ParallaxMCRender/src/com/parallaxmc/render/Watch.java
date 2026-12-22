@@ -16,6 +16,7 @@ public final class Watch implements Session.Part {
         public boolean predicted;
         public boolean timed;
         public boolean active;
+        Glide.Plan glide;
     }
 
     public static final NamespacedKey QUALITY = Keys.of("graphics");

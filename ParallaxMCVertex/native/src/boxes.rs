@@ -41,7 +41,7 @@ impl Vertex {
             let own = if carrier != -1 { pvel - d } else { pvel };
             let (_, rise) = crate::lego::pack::reach(own.y, horizon);
             let (fall, _) = crate::lego::pack::reach(own.y, if own.y < FALL_FAST { horizon * 2 + FALL_SPARE } else { horizon });
-            let quiet = pvel.length_squared() < 1e-8 && d.length_squared() < 1e-10 && !world.order.iter().any(|id| {
+            let quiet = pvel.length_squared() < 1e-8 && d.length_squared() < 1e-10 && !world.live.iter().any(|id| {
                 let b = &world.bodies[id];
                 let rb = &world.lanes[b.lane].bodies[b.handle];
                 b.tier == 0 && !rb.is_sleeping() && !rb.is_fixed() && (rb.linvel().length_squared() > 0.0 || rb.angvel().length_squared() > 0.0) && foot.distance(self.poses.now(world, b).0) < b.radius as f64 + 6.0
@@ -58,12 +58,12 @@ impl Vertex {
             let reach_of = |b: &parallaxmc_engine::body::Body| b.radius as f64 + far_reach + path.length() + fall + rise;
             let jointed: std::collections::HashSet<i32> = world.joints.values().flat_map(|j| [j.a, j.b]).collect();
             let loose = |b: &parallaxmc_engine::body::Body| b.voxel_count <= crate::lego::heap::SMALL && !jointed.contains(&b.id);
-            let heap: Vec<i32> = world.order.iter().copied().filter(|id| {
+            let heap: Vec<i32> = world.live.iter().copied().filter(|id| {
                 let b = &world.bodies[id];
                 b.tier == 0 && loose(b) && self.shells.contains_key(&b.id) && foot.distance(self.poses.now(world, b).0) <= reach_of(b)
             }).collect();
             let heaped = heap.len() >= crate::lego::heap::MIN_BODIES;
-            for id in world.order.iter() {
+            for id in world.live.iter() {
                 let b = &world.bodies[id];
                 if b.tier != 0 || heaped && loose(b) {
                     continue;

@@ -69,6 +69,9 @@ final class Fires {
             if (!s.hasInfo || s.n == 0 || s.world == null) {
                 continue;
             }
+            if (!Yard.debug && yard.markers.of(s).inert()) {
+                continue;
+            }
             World w = s.world.world;
             Boolean tick = w.getGameRuleValue(GameRule.DO_FIRE_TICK);
             if (tick != null && !tick) {

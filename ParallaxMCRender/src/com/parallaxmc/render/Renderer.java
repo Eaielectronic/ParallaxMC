@@ -76,6 +76,9 @@ public final class Renderer {
         long q;
         q = Prof.t();
         for (Structure s : sw.bodies.values()) {
+            if (settled(s)) {
+                continue;
+            }
             float w = (float) Math.sqrt(s.ax * s.ax + s.ay * s.ay + s.az * s.az);
             float dw = (float) Math.sqrt((s.ax - s.pax) * (s.ax - s.pax) + (s.ay - s.pay) * (s.ay - s.pay) + (s.az - s.paz) * (s.az - s.paz));
             float lin = (float) Math.sqrt(s.lx * s.lx + s.ly * s.ly + s.lz * s.lz);
@@ -150,6 +153,10 @@ public final class Renderer {
         }
     }
 
+    private boolean settled(Structure s) {
+        return !s.moved && s.state == 2 && s.batch == 1 && !s.wheelMode && s.interp == e.interp && s.pax == s.ax && s.pay == s.ay && s.paz == s.az && s.plx == s.lx && s.ply == s.ly && s.plz == s.lz;
+    }
+
     public void player(SimWorld sw, Session v, Player p) {
         Watch wv = Watch.of(v);
         int quality = wv.quality(p);
@@ -216,7 +223,7 @@ public final class Renderer {
                     }
                 } else if (e.passengers) {
                     Watch.Lod st = wv.lods.get(s);
-                    if (st != null && st.active && (st.predicted || s.turnTick > st.at)) {
+                    if (st != null && (st.glide != null || st.active && (st.predicted || s.turnTick > st.at))) {
                         motion.rotate(v, wv, s, p, x, y, z, d, sw.tick);
                     }
                 }
@@ -544,6 +551,10 @@ public final class Renderer {
             return;
         }
         var d = new Meta().put(Net.BLOCK, Net.look(s.states[idx]));
+        if (s.hasInfo && motion.glide.restart(s)) {
+            Quaternionf q = motion.shown(s, s.quat());
+            d.addAll(Net.rotation(s.translation(idx, q, true), s.rot(idx, q), s.interp < 0 ? e.interp : s.interp));
+        }
         for (Session v : Sessions.watchers(s)) {
             Player p = Bukkit.getPlayer(v.uuid);
             if (p != null && v.spawned.contains(s)) {
@@ -557,6 +568,7 @@ public final class Renderer {
             return;
         }
         var d = new Meta().put(Net.BRIGHTNESS, light);
+        motion.glide.restart(s);
         for (Session v : Sessions.watchers(s)) {
             Player p = Bukkit.getPlayer(v.uuid);
             if (p == null || !v.spawned.contains(s)) {

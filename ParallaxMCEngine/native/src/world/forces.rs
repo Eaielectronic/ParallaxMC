@@ -9,7 +9,7 @@ impl World {
             return;
         }
         let tick = self.tick;
-        let ids: Vec<i32> = self.bodies.iter().filter(|(id, b)| b.aero.is_some() && (tick + **id as u32).is_multiple_of(10)).map(|(id, _)| *id).collect();
+        let ids: Vec<i32> = self.live.iter().copied().filter(|id| (tick + *id as u32).is_multiple_of(10) && self.bodies[id].aero.is_some()).collect();
         for id in ids {
             let b = &self.bodies[&id];
             let rb = &self.lanes[b.lane].bodies[b.handle];
@@ -40,8 +40,8 @@ impl World {
     pub(super) fn aero(&mut self, lane: usize, dt: f32) {
         let g = -self.cfg.gravity;
         let origin = self.origin;
-        for i in 0..self.order.len() {
-            let id = self.order[i];
+        for i in 0..self.live.len() {
+            let id = self.live[i];
             let b = &self.bodies[&id];
             if b.lane != lane || b.waiting {
                 continue;
@@ -164,8 +164,8 @@ impl World {
         let rho = self.cfg.water_density;
         let drag = self.cfg.water_drag;
         let mut forces: Vec<(Vec3, Vec3)> = Vec::new();
-        for i in 0..self.order.len() {
-            let id = self.order[i];
+        for i in 0..self.live.len() {
+            let id = self.live[i];
             let b = &self.bodies[&id];
             if b.lane != lane || b.tier == 2 || b.waiting {
                 continue;

@@ -2,6 +2,12 @@ use super::*;
 
 pub(super) const CALM_TICKS: u16 = 30;
 
+pub struct Row {
+    lo: DVec3,
+    hi: DVec3,
+    index: usize,
+}
+
 impl World {
     pub(super) fn tiers_due(&mut self) -> bool {
         let n = self.order.len();
@@ -16,110 +22,105 @@ impl World {
         due
     }
 
+    pub(super) fn list_members(&mut self) {
+        if !self.members_changed {
+            return;
+        }
+        self.members_changed = false;
+        self.order.clear();
+        self.order.extend(self.bodies.keys());
+        self.order.sort_unstable();
+    }
+
+    pub(super) fn list_live(&mut self) {
+        let mut live = std::mem::take(&mut self.live);
+        live.clear();
+        live.extend(self.order.iter().filter(|id| !self.dormant(&self.bodies[*id])));
+        self.live = live;
+    }
+
+    fn dormant(&self, b: &Body) -> bool {
+        b.tier == 2 && b.rest >= REST_TICKS && b.info_sent && b.sent_state == STATE_FROZEN && !b.waiting && !self.lanes[b.lane].bodies[b.handle].is_enabled()
+    }
+
+    fn wanted_tier(b: &Body, d: f32, fast: f32, sim: f32) -> u8 {
+        let hyst = 8.0;
+        match b.tier {
+            0 if d <= fast + hyst => 0,
+            0 if d > sim + hyst => 2,
+            0 => 1,
+            1 if d < fast => 0,
+            1 if d > sim + hyst => 2,
+            1 => 1,
+            _ if d < fast => 0,
+            _ if d < sim => 1,
+            _ => 2,
+        }
+    }
+
+    fn swept_box(&mut self, id: i32) -> (DVec3, DVec3) {
+        let b = &self.bodies[&id];
+        let rb = &self.lanes[b.lane].bodies[b.handle];
+        let at = *rb.position();
+        let m = DVec3::splat(0.5 + rb.linvel().length() as f64 * TIER_LEAD);
+        let (mins, maxs) = match b.hull {
+            Some(h) if h.lane == b.lane && h.at == at => (h.mins, h.maxs),
+            _ => {
+                let a = self.lanes[b.lane].colliders[b.collider].compute_aabb();
+                let hull = Hull { lane: b.lane, at, mins: a.mins, maxs: a.maxs };
+                self.bodies.get_mut(&id).unwrap().hull = Some(hull);
+                (a.mins, a.maxs)
+            }
+        };
+        (self.to_world(mins) - m, self.to_world(maxs) + m)
+    }
+
+    fn spread_tiers(rows: &mut [Row], tiers: &mut [u8]) {
+        rows.sort_unstable_by(|a, b| a.lo.x.partial_cmp(&b.lo.x).unwrap_or(std::cmp::Ordering::Equal));
+        let widest = rows.iter().map(|r| r.hi.x - r.lo.x).fold(0.0, f64::max);
+        for level in 0..2u8 {
+            let mut open: Vec<usize> = (0..rows.len()).filter(|k| tiers[rows[*k].index] == level).collect();
+            while let Some(k) = open.pop() {
+                let (lo, hi) = (rows[k].lo, rows[k].hi);
+                let from = rows.partition_point(|r| r.lo.x < lo.x - widest);
+                for (j, r) in rows.iter().enumerate().skip(from) {
+                    if r.lo.x > hi.x {
+                        break;
+                    }
+                    if tiers[r.index] <= level || r.hi.x < lo.x || r.lo.y > hi.y || r.hi.y < lo.y || r.lo.z > hi.z || r.hi.z < lo.z {
+                        continue;
+                    }
+                    tiers[r.index] = level;
+                    open.push(j);
+                }
+            }
+        }
+    }
+
     pub(super) fn update_tiers(&mut self) {
         let fast = self.cfg.fast_radius;
         let sim = self.cfg.sim_radius;
         let n = self.order.len();
         let q0 = self.sampling().then(Instant::now);
         let mut tiers: Vec<u8> = Vec::with_capacity(n);
-        for i in 0..n {
-            let id = self.order[i];
-            let b = &self.bodies[&id];
+        for id in self.order.iter() {
+            let b = &self.bodies[id];
             let pos = self.body_world_pose(b).0;
-            let mut best = f64::MAX;
-            for p in self.players.values() {
-                best = best.min(p.pos.distance(pos));
-            }
+            let best = self.players.values().map(|p| p.pos.distance(pos)).fold(f64::MAX, f64::min);
             let d = (best - b.radius as f64).max(0.0) as f32;
-            let hyst = 8.0;
-            let t = match b.tier {
-                0 => {
-                    if d > fast + hyst {
-                        if d > sim + hyst { 2 } else { 1 }
-                    } else {
-                        0
-                    }
-                }
-                1 => {
-                    if d < fast {
-                        0
-                    } else if d > sim + hyst {
-                        2
-                    } else {
-                        1
-                    }
-                }
-                _ => {
-                    if d < fast {
-                        0
-                    } else if d < sim {
-                        1
-                    } else {
-                        2
-                    }
-                }
-            };
-            tiers.push(t);
+            tiers.push(Self::wanted_tier(b, d, fast, sim));
         }
         self.prof_add("tiers.distance", q0);
         let q0 = self.sampling().then(Instant::now);
         if n > 1 && tiers.iter().any(|t| *t != tiers[0]) {
-            let mut cache = std::mem::take(&mut self.tier_aabb);
-            let mut boxes: Vec<(DVec3, DVec3, usize)> = (0..n).map(|i| {
-                let id = self.order[i];
-                let b = &self.bodies[&id];
-                let rb = &self.lanes[b.lane].bodies[b.handle];
-                let pose = *rb.position();
-                let (mins, maxs) = match cache.get(&id) {
-                    Some((l, t, r, lo, hi)) if *l == b.lane && *t == pose.translation && *r == pose.rotation => (*lo, *hi),
-                    _ => {
-                        let a = self.lanes[b.lane].colliders[b.collider].compute_aabb();
-                        cache.insert(id, (b.lane, pose.translation, pose.rotation, a.mins, a.maxs));
-                        (a.mins, a.maxs)
-                    }
-                };
-                let m = DVec3::splat(0.5 + rb.linvel().length() as f64 * TIER_LEAD);
-                (self.to_world(mins) - m, self.to_world(maxs) + m, i)
-            }).collect();
-            if cache.len() > n * 2 {
-                cache.retain(|k, _| self.bodies.contains_key(k));
+            let mut rows = std::mem::take(&mut self.tier_rows);
+            rows.clear();
+            for index in 0..n {
+                let (lo, hi) = self.swept_box(self.order[index]);
+                rows.push(Row { lo, hi, index });
             }
-            self.tier_aabb = cache;
-            self.prof_add("tiers.boites", q0);
-            boxes.sort_unstable_by(|a, b| a.0.x.partial_cmp(&b.0.x).unwrap_or(std::cmp::Ordering::Equal));
-            let mut root: Vec<usize> = (0..n).collect();
-            fn find(root: &mut [usize], mut x: usize) -> usize {
-                while root[x] != x {
-                    root[x] = root[root[x]];
-                    x = root[x];
-                }
-                x
-            }
-            for i in 0..n {
-                let (amin, amax, ai) = boxes[i];
-                for j in i + 1..n {
-                    let (bmin, bmax, bi) = boxes[j];
-                    if bmin.x > amax.x {
-                        break;
-                    }
-                    if bmin.y > amax.y || bmax.y < amin.y || bmin.z > amax.z || bmax.z < amin.z {
-                        continue;
-                    }
-                    let (ra, rb) = (find(&mut root, ai), find(&mut root, bi));
-                    if ra != rb {
-                        root[ra] = rb;
-                    }
-                }
-            }
-            let mut low = vec![u8::MAX; n];
-            for i in 0..n {
-                let r = find(&mut root, i);
-                low[r] = low[r].min(tiers[i]);
-            }
-            for i in 0..n {
-                let r = find(&mut root, i);
-                tiers[i] = low[r];
-            }
+            Self::spread_tiers(&mut rows, &mut tiers);
+            self.tier_rows = rows;
         }
         self.prof_add("tiers.balayage", q0);
         let q0 = self.sampling().then(Instant::now);
@@ -224,7 +225,7 @@ impl World {
     }
 
     pub(super) fn block_kinematics(&mut self) {
-        let ids: Vec<i32> = self.order.iter().copied().filter(|id| self.bodies[id].want_vel.is_some()).collect();
+        let ids: Vec<i32> = self.live.iter().copied().filter(|id| self.bodies[id].want_vel.is_some()).collect();
         if ids.is_empty() {
             return;
         }
@@ -412,9 +413,8 @@ impl World {
         if !self.tick.is_multiple_of(10) {
             return;
         }
-        let n = self.order.len();
-        let mut boxes: Vec<(DVec3, DVec3, i32)> = Vec::with_capacity(n);
-        for id in self.order.iter() {
+        let mut boxes: Vec<(DVec3, DVec3, i32)> = Vec::with_capacity(self.live.len());
+        for id in self.live.iter() {
             let b = &self.bodies[id];
             if b.tier == 2 {
                 continue;
@@ -490,7 +490,7 @@ impl World {
             return Vec::new();
         }
         let calm: HashSet<i32> = ready.iter().copied().collect();
-        let index: HashMap<(usize, RigidBodyHandle), i32> = self.order.iter().map(|id| {
+        let index: HashMap<(usize, RigidBodyHandle), i32> = self.live.iter().map(|id| {
             let b = &self.bodies[id];
             ((b.lane, b.handle), *id)
         }).collect();
@@ -543,8 +543,8 @@ impl World {
         let mut rescue: Vec<i32> = Vec::new();
         let mut wake: Vec<i32> = Vec::new();
         let mut ready: Vec<i32> = Vec::new();
-        for i in 0..self.order.len() {
-            let id = self.order[i];
+        for i in 0..self.live.len() {
+            let id = self.live[i];
             let b = &self.bodies[&id];
             if b.tier != 0 || b.waiting {
                 continue;
@@ -615,8 +615,8 @@ impl World {
     }
 
     pub(super) fn update_rest(&mut self) {
-        let ids = self.order.clone();
-        for id in ids {
+        for i in 0..self.live.len() {
+            let id = self.live[i];
             let b = &self.bodies[&id];
             if b.tier == 2 && b.rest >= REST_TICKS {
                 continue;
@@ -656,8 +656,8 @@ impl World {
     }
 
     pub(super) fn snapshot_prev(&mut self) {
-        for i in 0..self.order.len() {
-            let id = self.order[i];
+        for i in 0..self.live.len() {
+            let id = self.live[i];
             let b = &self.bodies[&id];
             if b.tier == 2 && b.rest >= REST_TICKS {
                 continue;

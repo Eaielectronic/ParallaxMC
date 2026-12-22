@@ -12,8 +12,10 @@ import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import net.minecraft.server.level.ServerLevel;
@@ -47,6 +49,7 @@ public final class SimWorld {
     private final Cmd[] cmds = {new Cmd(1 << 16), new Cmd(1 << 16)};
     private int fill;
     public final Int2ObjectOpenHashMap<Structure> bodies = new Int2ObjectOpenHashMap<>();
+    public final Set<Structure> solids = new LinkedHashSet<>();
     public final LongLinkedOpenHashSet requests = new LongLinkedOpenHashSet();
     public final LongOpenHashSet loaded = new LongOpenHashSet();
     public final LongOpenHashSet dirty = new LongOpenHashSet();
@@ -80,6 +83,20 @@ public final class SimWorld {
         this.level = ((CraftWorld) world).getHandle();
         this.lib = lib;
         this.handle = lib.worldNew();
+    }
+
+    public void drop(Structure s) {
+        bodies.remove(s.id);
+        solids.remove(s);
+    }
+
+    public boolean mark(Structure s, boolean solid) {
+        if (solid) {
+            solids.add(s);
+        } else {
+            solids.remove(s);
+        }
+        return solid;
     }
 
     public Cmd cmd() {

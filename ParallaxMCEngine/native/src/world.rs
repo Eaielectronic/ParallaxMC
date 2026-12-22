@@ -69,6 +69,8 @@ pub struct World {
     pub out: Writer,
     pub last_step_us: u32,
     pub order: Vec<i32>,
+    pub live: Vec<i32>,
+    pub members_changed: bool,
     pub weights: Vec<(i32, Vec3, Vec3)>,
     pub loads: Vec<(i32, Vec3, Vec3)>,
     pub joints: HashMap<i32, JointDef>,
@@ -81,7 +83,7 @@ pub struct World {
     pub prof: Vec<(&'static str, u64)>,
     pub prof_at: Option<Instant>,
     pub prof_ticks: u32,
-    pub tier_aabb: HashMap<i32, (usize, Vec3, Quat, Vec3, Vec3)>,
+    tier_rows: Vec<solve::Row>,
     pub tier_seen: HashMap<i32, DVec3>,
     pub tier_count: usize,
     pub tier_tick: u32,
@@ -253,7 +255,9 @@ impl World {
             prof: Vec::new(),
             prof_at: None,
             prof_ticks: 0,
-            tier_aabb: HashMap::new(),
+            tier_rows: Vec::new(),
+            live: Vec::new(),
+            members_changed: true,
             tier_seen: HashMap::new(),
             tier_count: 0,
             tier_tick: 0,
@@ -314,14 +318,13 @@ impl<L: Layer> Engine<L> {
             w.players.remove(&pid);
             layer.left(w, pid);
         }
-        w.order.clear();
-        let ids: Vec<i32> = w.bodies.keys().copied().collect();
-        w.order.extend(ids);
-        w.order.sort_unstable();
+        w.list_members();
         w.lap("update_tiers");
         if w.tiers_due() {
             w.update_tiers();
         }
+        w.lap("list_live");
+        w.list_live();
         w.lap("sync_joints");
         w.sync_joints();
         w.lap("balance_masses");
@@ -402,7 +405,6 @@ impl<L: Layer> Engine<L> {
         w.last_step_us = us;
         if crate::diag::on() {
             crate::diag::line(format!("T {} us={}{} players={}", w.tick, us, layer.timing(), w.players.len()));
-            crate::diag::flush();
         }
         let (mut active, mut sleeping, mut frozen) = (0u16, 0u16, 0u16);
         for b in w.bodies.values() {

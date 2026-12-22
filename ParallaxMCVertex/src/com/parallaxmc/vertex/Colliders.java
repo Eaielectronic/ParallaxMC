@@ -8,6 +8,7 @@ import com.parallaxmc.engine.diag.DiagLog;
 import com.parallaxmc.engine.machines.Feel;
 import com.parallaxmc.engine.nms.Frame;
 import com.parallaxmc.engine.nms.Net;
+import com.parallaxmc.engine.nms.Terrain;
 import com.parallaxmc.engine.physics.Shapes;
 import com.parallaxmc.engine.physics.SimWorld;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -182,17 +183,19 @@ public final class Colliders {
 
     public void pocketsWorld(SimWorld sw) {
         List<Player> ps = sw.world.getPlayers();
+        double[] xs = new double[ps.size()], zs = new double[ps.size()];
+        for (int i = 0; i < xs.length; i++) {
+            Location l = ps.get(i).getLocation();
+            xs[i] = l.getX();
+            zs[i] = l.getZ();
+        }
         for (Structure s : sw.bodies.values()) {
             if (!s.hasInfo || s.pocket.length == 0) {
                 continue;
             }
             boolean near = false;
-            for (Player pl : ps) {
-                Location l = pl.getLocation();
-                if (Math.abs(l.getX() - s.px) < s.radius + 48 && Math.abs(l.getZ() - s.pz) < s.radius + 48) {
-                    near = true;
-                    break;
-                }
+            for (int i = 0; i < xs.length && !near; i++) {
+                near = Math.abs(xs[i] - s.px) < s.radius + 48 && Math.abs(zs[i] - s.pz) < s.radius + 48;
             }
             if (!near) {
                 continue;
@@ -206,12 +209,16 @@ public final class Colliders {
                 s.pocketSeen = new Long2IntOpenHashMap();
             }
             BlockPos.MutableBlockPos bp = new BlockPos.MutableBlockPos();
-            if (dry && s.pocketSeen.isEmpty() && !wetNear(sw, s, bp)) {
+            int ahead = s.moved ? s.batch + 2 : 0;
+            double travel = Math.sqrt(s.lx * s.lx + s.ly * s.ly + s.lz * s.lz) * ahead * 0.05;
+            if (s.pocketSeen.isEmpty() && (!Terrain.fluidWithin(sw.level, s.px, s.py, s.pz, s.radius + 1 + travel) || dry && !wetNear(sw, s, bp))) {
+                if (!dry) {
+                    s.pocketWorld = new LongOpenHashSet();
+                }
                 s.pocketTick = sw.tick;
                 continue;
             }
             long lastKey = Long.MIN_VALUE;
-            int ahead = s.moved ? s.batch + 2 : 0;
             for (int dt = 0; dt <= ahead; dt += 2) {
                 float sec = dt * 0.05f;
                 float[] q = dt == 0 ? new float[] {s.qx, s.qy, s.qz, s.qw} : s.predictedRotation(sec);

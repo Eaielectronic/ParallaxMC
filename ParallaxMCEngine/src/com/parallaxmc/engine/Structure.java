@@ -696,24 +696,24 @@ public final class Structure {
     }
 
     public void solidify(long[] pos, int[] voxel, BlockState[] states) {
-        solid = true;
+        solid = world.mark(this, true);
         solidCells(pos, voxel, states);
     }
 
     public void settleSolid() {
-        solid = solidPos.length > 0;
+        solid = world.mark(this, solidPos.length > 0);
         solidChanged = solid;
     }
 
     public void unsolidify() {
         prevSolidPos = solidPos;
-        solid = false;
+        solid = world.mark(this, false);
         solidPos = new long[0];
         solidStates = new BlockState[0];
     }
 
     public void forgetSolid() {
-        solid = false;
+        solid = world.mark(this, false);
         solidPos = new long[0];
     }
 

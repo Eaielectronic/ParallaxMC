@@ -61,6 +61,7 @@ public final class Support {
     public int carried;
     private Set<UUID> loaded = new HashSet<>();
     private final Grid<Entity> entities = new Grid<>();
+    private final List<Entity> close = new ArrayList<>();
     private final List<Entity> found = new ArrayList<>();
     private Set<UUID> loading = new HashSet<>();
 
@@ -130,12 +131,16 @@ public final class Support {
                 if (entities.isEmpty()) {
                     continue;
                 }
-                double reach = s.radius + ADOPT;
-                entities.near(s.px, s.py, s.pz, reach, e -> {
+                close.clear();
+                entities.near(s.px, s.py, s.pz, s.radius + ADOPT, close::add);
+                if (close.isEmpty()) {
+                    continue;
+                }
+                for (Entity e : close) {
                     if (walker(e)) {
                         MobPaths.adopt(e);
                     }
-                });
+                }
                 Quaternionf q = new Quaternionf(s.qx, s.qy, s.qz, s.qw);
                 Vector3f up = q.transform(new Vector3f(0, 1, 0));
                 if (up.y < 0.7f) {
@@ -143,12 +148,12 @@ public final class Support {
                 }
                 double r = s.radius + 2.5;
                 found.clear();
-                entities.near(s.px, s.py, s.pz, r, e -> {
-                    Location el = e.getLocation();
-                    if (Math.abs(el.getX() - s.px) <= r && Math.abs(el.getY() - s.py) <= r && Math.abs(el.getZ() - s.pz) <= r) {
+                for (Entity e : close) {
+                    Vec3 el = ((CraftEntity) e).getHandle().position();
+                    if (Math.abs(el.x - s.px) <= r && Math.abs(el.y - s.py) <= r && Math.abs(el.z - s.pz) <= r) {
                         found.add(e);
                     }
-                });
+                }
                 if (found.isEmpty()) {
                     continue;
                 }

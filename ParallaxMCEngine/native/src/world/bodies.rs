@@ -118,6 +118,7 @@ impl World {
             born: self.tick,
             extra_mass: (0.0, None),
             aero: None,
+            hull: None,
         };
         let mut body = body;
         if let (true, Some((_, settled, calm, rest, frozen))) = (grown, resting) {
@@ -127,6 +128,7 @@ impl World {
             body.frozen_sleeping = frozen;
         }
         self.bodies.insert(id, body);
+        self.members_changed = true;
     }
 
     pub(super) fn balance_masses(&mut self) {
@@ -167,6 +169,8 @@ impl World {
             return false;
         }
         let (lane, handle, collider) = (b.lane, b.handle, b.collider);
+        self.bodies.get_mut(&id).unwrap().hull = None;
+        let b = &self.bodies[&id];
         if !grown {
             let (lo, hi) = self.world_aabb(b, 0.6);
             self.unsettle_near(lo, hi, "voisin-retire");
@@ -202,6 +206,7 @@ impl World {
             self.unsettle_near(lo, hi, "voisin-retire");
         }
         if let Some(b) = self.bodies.remove(&id) {
+            self.members_changed = true;
             self.lanes[b.lane].remove_body_with_colliders(b.handle, true);
             self.removed.push(id);
         }

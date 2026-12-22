@@ -37,6 +37,9 @@ final class Markers {
     }
 
     record Marks(Structure s, int n, int[] auras, int[] ears, int[] rods, int[] spawners, int[] fires, int[] tinder, int[] portals) {
+        boolean inert() {
+            return fires.length + tinder.length == 0;
+        }
     }
 
     final Map<Integer, Marks> byPlot = new HashMap<>();

@@ -172,6 +172,24 @@ public final class Terrain {
         return true;
     }
 
+    public static boolean fluidWithin(ServerLevel level, double x, double y, double z, double r) {
+        int y0 = Math.max(level.getMinSectionY(), SectionPos.blockToSectionCoord(y - r)), y1 = Math.min(level.getMaxSectionY(), SectionPos.blockToSectionCoord(y + r));
+        for (int sx = SectionPos.blockToSectionCoord(x - r); sx <= SectionPos.blockToSectionCoord(x + r); sx++) {
+            for (int sz = SectionPos.blockToSectionCoord(z - r); sz <= SectionPos.blockToSectionCoord(z + r); sz++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(sx, sz);
+                if (chunk == null) {
+                    continue;
+                }
+                for (int sy = y0; sy <= y1; sy++) {
+                    if (chunk.getSection(chunk.getSectionIndexFromSectionY(sy)).hasFluid()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     public static int hash(ServerLevel level, int sx, int sy, int sz) {
         if (sy < level.getMinSectionY() || sy > level.getMaxSectionY()) {
             return 0;

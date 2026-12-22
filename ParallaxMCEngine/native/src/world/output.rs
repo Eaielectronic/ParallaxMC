@@ -2,8 +2,8 @@ use super::*;
 
 impl World {
     pub(super) fn emit_bodies(&mut self, slow_now: bool) {
-        for i in 0..self.order.len() {
-            let id = self.order[i];
+        for i in 0..self.live.len() {
+            let id = self.live[i];
             let b = &self.bodies[&id];
             if b.tier == 2 && b.sent_state == STATE_FROZEN && b.info_sent {
                 continue;

@@ -40,8 +40,8 @@ public final class Cells {
     }
 
     public static Structure solid(SimWorld sw, long k) {
-        for (Structure s : sw.bodies.values()) {
-            if (!s.solid) {
+        for (Structure s : sw.solids) {
+            if (sw.bodies.get(s.id) != s) {
                 continue;
             }
             for (long p : s.solidPos) {

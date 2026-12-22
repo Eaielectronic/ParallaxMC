@@ -1,7 +1,6 @@
 package com.parallaxmc.engine.diag;
 
 import com.parallaxmc.engine.Lang;
-import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,8 +10,8 @@ import java.util.Locale;
 import org.bukkit.Bukkit;
 
 public final class DiagLog {
-    private static BufferedWriter out;
-    private static BufferedWriter clientOut;
+    private static volatile Journal out;
+    private static Journal clientOut;
     private static File clientFile;
     private static volatile boolean on;
     private static File flag;
@@ -37,28 +36,39 @@ public final class DiagLog {
             return;
         }
         lastPoll = tick;
-        boolean want = flag.exists();
-        try {
-            if (want && out == null) {
-                file.getParentFile().mkdirs();
-                out = Files.newBufferedWriter(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } else if (!want && out != null) {
-                out.close();
-                out = null;
+        if (flag.exists()) {
+            try {
+                out = open(out, file);
+                clientOut = open(clientOut, clientFile);
+            } catch (IOException e) {
+                close();
             }
-            if (want && clientOut == null) {
-                clientOut = Files.newBufferedWriter(clientFile.toPath(), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } else if (!want && clientOut != null) {
-                clientOut.close();
-                clientOut = null;
-            }
-        } catch (IOException e) {
-            out = null;
+        } else {
+            close();
         }
         on = out != null;
     }
 
-    public static synchronized void client(String player, int worldTick, byte[] message) {
+    private static Journal open(Journal had, File file) throws IOException {
+        if (had != null && !had.broken()) {
+            return had;
+        }
+        return new Journal(file);
+    }
+
+    public static void close() {
+        on = false;
+        if (out != null) {
+            out.close();
+            out = null;
+        }
+        if (clientOut != null) {
+            clientOut.close();
+            clientOut = null;
+        }
+    }
+
+    public static void client(String player, int worldTick, byte[] message) {
         if (clientOut == null) {
             return;
         }
@@ -77,20 +87,13 @@ public final class DiagLog {
             len = message.length - i;
         }
         String stamp = String.format(Locale.ROOT, "C recv=%d stick=%d btick=%d p=%s | ", System.currentTimeMillis(), worldTick, Bukkit.getCurrentTick(), player);
-        try {
-            for (String l : new String(message, i, len, StandardCharsets.UTF_8).split("\n")) {
-                if (!l.isEmpty()) {
-                    clientOut.write(stamp);
-                    clientOut.write(l);
-                    clientOut.write('\n');
-                    if (l.startsWith("FLAG")) {
-                        flag(stamp + l);
-                    }
+        for (String l : new String(message, i, len, StandardCharsets.UTF_8).split("\n")) {
+            if (!l.isEmpty()) {
+                clientOut.add(() -> stamp + l);
+                if (l.startsWith("FLAG")) {
+                    flag(stamp + l);
                 }
             }
-            clientOut.flush();
-        } catch (IOException e) {
-            clientOut = null;
         }
     }
 
@@ -103,17 +106,16 @@ public final class DiagLog {
         Bukkit.getLogger().info(Lang.t("engine.diaglog.rustengine_repere_client", text));
     }
 
-    public static synchronized void line(String format, Object... args) {
-        if (out == null) {
+    public static void line(String format, Object... args) {
+        Journal to = out;
+        if (to == null) {
             return;
         }
-        try {
-            out.write(String.format(Locale.ROOT, format, args));
-            out.write('\n');
-            out.flush();
-        } catch (IOException e) {
-            out = null;
-            on = false;
+        for (int i = 0; i < args.length; i++) {
+            if (args[i] != null && !(args[i] instanceof Number || args[i] instanceof Boolean || args[i] instanceof Character)) {
+                args[i] = args[i].toString();
+            }
         }
+        to.add(() -> String.format(Locale.ROOT, format, args));
     }
 }

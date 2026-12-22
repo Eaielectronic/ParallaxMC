@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
@@ -27,12 +28,14 @@ public final class Store {
     }
 
     private static final Object WRITE = new Object();
+    private static final AtomicLong ORDER = new AtomicLong();
     private static volatile boolean writing;
+    private static long written;
 
     public static int save(Host plugin) {
         YamlConfiguration y = new YamlConfiguration();
         int n = fill(plugin, y);
-        write(plugin, y.saveToString());
+        write(plugin, y, ORDER.incrementAndGet());
         return n;
     }
 
@@ -42,11 +45,11 @@ public final class Store {
         }
         YamlConfiguration y = new YamlConfiguration();
         fill(plugin, y);
-        String text = y.saveToString();
+        long order = ORDER.incrementAndGet();
         writing = true;
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
-                write(plugin, text);
+                write(plugin, y, order);
             } finally {
                 writing = false;
             }
@@ -185,8 +188,13 @@ public final class Store {
         c.set("voxels", sb.toString());
     }
 
-    private static void write(Host plugin, String text) {
+    private static void write(Host plugin, YamlConfiguration y, long order) {
+        String text = y.saveToString();
         synchronized (WRITE) {
+            if (order < written) {
+                return;
+            }
+            written = order;
             try {
                 File f = new File(plugin.getDataFolder(), "structures.yml");
                 if (f.exists() && f.length() > 0) {

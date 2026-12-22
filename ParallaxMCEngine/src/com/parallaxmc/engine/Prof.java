@@ -6,40 +6,60 @@ import java.util.List;
 import java.util.Map;
 
 public final class Prof {
-    private static final Map<String, long[]> SECTIONS = new LinkedHashMap<>();
+    private static final class Section {
+        long total;
+        long calls;
+        long now;
+        long worst;
+    }
+
+    private static final Map<String, Section> SECTIONS = new LinkedHashMap<>();
 
     private Prof() {
     }
 
-    public static final int SAMPLE = 20;
-    private static boolean on;
-
-    public static void tick(int t) {
-        on = t % SAMPLE == 0;
+    public static void tick() {
+        for (Section v : SECTIONS.values()) {
+            v.now = 0;
+        }
     }
 
     public static long t() {
-        return on ? System.nanoTime() : 0L;
+        return System.nanoTime();
     }
 
     public static void add(String name, long since) {
-        if (!on || since == 0L) {
-            return;
+        long d = System.nanoTime() - since;
+        Section v = SECTIONS.get(name);
+        if (v == null) {
+            v = new Section();
+            SECTIONS.put(name, v);
         }
-        long[] v = SECTIONS.computeIfAbsent(name, k -> new long[2]);
-        v[0] += System.nanoTime() - since;
-        v[1]++;
+        v.total += d;
+        v.calls++;
+        v.now += d;
+        v.worst = Math.max(v.worst, v.now);
     }
 
     public static List<String> report(long ticks, int top) {
-        List<Map.Entry<String, long[]>> all = new ArrayList<>(SECTIONS.entrySet());
-        all.sort((a, b) -> Long.compare(b.getValue()[0], a.getValue()[0]));
+        List<Map.Entry<String, Section>> all = new ArrayList<>(SECTIONS.entrySet());
+        all.sort((a, b) -> Long.compare(b.getValue().total, a.getValue().total));
         List<String> out = new ArrayList<>();
         for (int i = 0; i < Math.min(top, all.size()); i++) {
-            Map.Entry<String, long[]> en = all.get(i);
-            out.add(String.format("%s %.3f ms/tick (%d calls)", en.getKey(), en.getValue()[0] / 1e6 / Math.max(1, ticks / SAMPLE), en.getValue()[1]));
+            Section v = all.get(i).getValue();
+            out.add(String.format("%s %.3f ms/tick, max %.1f ms (%d calls)", all.get(i).getKey(), v.total / 1e6 / Math.max(1, ticks), v.worst / 1e6, v.calls));
         }
         return out;
+    }
+
+    public static String slowest(int top) {
+        List<Map.Entry<String, Section>> all = new ArrayList<>(SECTIONS.entrySet());
+        all.sort((a, b) -> Long.compare(b.getValue().now, a.getValue().now));
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(top, all.size()); i++) {
+            sb.append(i == 0 ? "" : ", ").append(String.format("%s %.1f", all.get(i).getKey(), all.get(i).getValue().now / 1e6));
+        }
+        return sb.toString();
     }
 
     public static void reset() {

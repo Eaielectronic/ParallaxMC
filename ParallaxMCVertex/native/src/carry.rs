@@ -55,7 +55,7 @@ impl Vertex {
                 (p.pos + DVec3::new(0.0, 0.9, 0.0), p.carrier, p.proxy, p.flags & PF_SEATED != 0)
             };
             let mut near = false;
-            for id in world.order.iter() {
+            for id in world.live.iter() {
                 if seated {
                     break;
                 }
@@ -109,7 +109,7 @@ impl Vertex {
                                 ignore.insert((ch, b.handle));
                             }
                     let foot = center - DVec3::new(0.0, 0.9, 0.0);
-                    for id in world.order.iter() {
+                    for id in world.live.iter() {
                         let b = &world.bodies[id];
                         if b.lane != 0 || b.tier != 0 {
                             continue;

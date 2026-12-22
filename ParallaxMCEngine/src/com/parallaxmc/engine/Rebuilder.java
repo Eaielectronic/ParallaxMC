@@ -193,7 +193,7 @@ public final class Rebuilder {
             return;
         }
         boolean same = split.size() == 1;
-        sw.bodies.remove(s.id);
+        sw.drop(s);
         if (!same) {
             sw.cmd().body(Cmd.BODY_REMOVE, s.id);
         }

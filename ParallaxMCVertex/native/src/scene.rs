@@ -18,7 +18,7 @@ impl Vertex {
 
     pub(crate) fn nearby<'a>(&'a self, world: &'a World, at: DVec3, reach: f64) -> (Vec<&'a Body>, Vec<Solid<'a>>) {
         world
-            .order
+            .live
             .iter()
             .map(|id| &world.bodies[id])
             .filter(|b| b.tier == 0 && self.shells.contains_key(&b.id) && at.distance(self.poses.now(world, b).0) < b.radius as f64 + reach)

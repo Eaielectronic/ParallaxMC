@@ -30,7 +30,7 @@ fn gap(a: (DVec3, Quat), b: (DVec3, Quat), com: Vec3, radius: f32) -> f64 {
 impl Poses {
     pub fn advance(&mut self, world: &World) {
         self.held.retain(|id, _| world.bodies.contains_key(id));
-        for id in world.order.iter() {
+        for id in world.live.iter() {
             let b = &world.bodies[id];
             if b.tier != 0 {
                 self.held.remove(id);

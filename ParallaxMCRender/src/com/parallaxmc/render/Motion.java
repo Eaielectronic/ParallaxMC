@@ -25,6 +25,7 @@ final class Motion {
         this.renderer = renderer;
     }
 
+    final Glide glide = new Glide();
     private final Map<Structure, float[]> coms = new WeakHashMap<>();
 
     public Frame frame(Structure s) {
@@ -196,10 +197,17 @@ final class Motion {
         boolean closer = m < st.m;
         st.m = m;
         boolean steady = s.batch > 1 && !s.wheelMode && !s.exact && s.state == 0;
+        if (Glide.fits(s)) {
+            st.active = false;
+            st.predicted = false;
+            glide.send(v.out, st, s, Cushion.ticks(renderer.e, v, s), m, tick);
+            return;
+        }
         boolean lod = !s.wheelMode && !s.exact && (m > 1 || steady);
         if (!lod) {
-            if (st.active) {
+            if (st.active || st.glide != null) {
                 st.active = false;
+                st.glide = null;
                 st.predicted = false;
                 v.out.addAll(interpBack(s));
                 v.out.addAll(currentRotation(s));
@@ -212,6 +220,7 @@ final class Motion {
             return;
         }
         st.active = true;
+        st.glide = null;
         if (steady) {
             int t = period(s, m, d);
             if (!st.predicted || st.t != t) {
@@ -246,7 +255,10 @@ final class Motion {
             return;
         }
         v.out.add(Net.data(s.rootId, Net.root(want)));
-        v.out.addAll(interpolation(s, want));
+        Watch.Lod st = wv.lods.get(s);
+        if (st == null || st.glide == null) {
+            v.out.addAll(interpolation(s, want));
+        }
         if (want == usual) {
             wv.cushions.remove(s);
         } else {

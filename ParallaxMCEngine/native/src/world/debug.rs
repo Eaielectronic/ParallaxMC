@@ -65,10 +65,11 @@ impl World {
     }
 
     pub(super) fn diag_bodies(&mut self, rev: &mut HashMap<(usize, RigidBodyHandle), String>) {
-        for (id, b) in self.bodies.iter() {
+        for id in self.live.iter() {
+            let b = &self.bodies[id];
             rev.insert((b.lane, b.handle), format!("B{}", id));
         }
-        let ids: Vec<i32> = self.order.clone();
+        let ids: Vec<i32> = self.live.clone();
         for id in ids.iter() {
             let b = &self.bodies[id];
             let rb = &self.lanes[b.lane].bodies[b.handle];

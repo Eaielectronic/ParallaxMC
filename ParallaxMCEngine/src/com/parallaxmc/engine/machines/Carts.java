@@ -40,6 +40,8 @@ import org.joml.Vector3f;
 public final class Carts implements Listener {
     static final String TAG = "rustengine_wagon";
     private static final int COOL = 20;
+    private static final double REACH = 3;
+    private static final double SHOVE = 4;
     private final Yard yard;
     private final Map<UUID, Cart> byReal = new HashMap<>();
     private final Map<UUID, Cart> byTwin = new HashMap<>();
@@ -119,16 +121,34 @@ public final class Carts implements Listener {
             if (carts.isEmpty()) {
                 continue;
             }
+            double[] at = new double[carts.size() * 3];
+            int n = 0;
+            for (Minecart m : carts) {
+                Vec3 p = ((CraftEntity) m).getHandle().position();
+                at[n++] = p.x;
+                at[n++] = p.y;
+                at[n++] = p.z;
+            }
             for (Structure s : sw.bodies.values().toArray(new Structure[0])) {
-                if (s.hasInfo && s.n > 0) {
+                if (s.hasInfo && s.n > 0 && reaches(s, at)) {
                     adoptNear(s, carts);
                 }
             }
         }
     }
 
+    private static boolean reaches(Structure s, double[] at) {
+        double r = s.radius + REACH + SHOVE;
+        for (int i = 0; i < at.length; i += 3) {
+            if (Math.abs(at[i] - s.px) <= r && Math.abs(at[i + 1] - s.py) <= r && Math.abs(at[i + 2] - s.pz) <= r) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void adoptNear(Structure s, Collection<Minecart> carts) {
-        double r = s.radius + 3;
+        double r = s.radius + REACH;
         for (Minecart e : carts) {
             if (!e.isValid()) {
                 continue;

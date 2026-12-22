@@ -220,6 +220,7 @@ public class EnginePlugin extends Host implements Listener {
             getLogger().info(Lang.t("engine.engineplugin.structure_sauvegardee", n));
             engine.shutdown();
         }
+        DiagLog.close();
     }
 
     @EventHandler
@@ -227,6 +228,7 @@ public class EnginePlugin extends Host implements Listener {
         Lang.clear();
         int t = e.getTickNumber();
         engine.tick();
+        long q0 = Prof.t();
         mining.tick();
         Lang.clear();
         menuKit.tick(t);
@@ -238,8 +240,11 @@ public class EnginePlugin extends Host implements Listener {
         engine.remote.tick(t);
         engine.staff.tick(t);
         engine.cleanup.tick(t);
+        Prof.add("modules", q0);
         if (t % 2400 == 1200 && engine.yard != null) {
+            long q = Prof.t();
             Store.autosave(this);
+            Prof.add("save", q);
         }
         DiagLog.poll(t);
         diagCtl(t);
