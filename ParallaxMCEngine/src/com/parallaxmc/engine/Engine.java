@@ -15,6 +15,7 @@ import com.parallaxmc.engine.nms.Net;
 import com.parallaxmc.engine.nms.Terrain;
 import com.parallaxmc.engine.physics.Aero;
 import com.parallaxmc.engine.physics.Cmd;
+import com.parallaxmc.engine.physics.Cruise;
 import com.parallaxmc.engine.physics.Forces;
 import com.parallaxmc.engine.physics.Joints;
 import com.parallaxmc.engine.physics.Mats;
@@ -454,6 +455,9 @@ public final class Engine {
         for (Structure s : sw.bodies.values()) {
             s.throttle = 0f;
             s.steer = 0f;
+            if (s.behavior instanceof Cruise k) {
+                k.piloted = pilots.containsValue(s.id);
+            }
             if (s.behavior != null) {
                 s.behavior.tick(s, c, sw.tick);
             }

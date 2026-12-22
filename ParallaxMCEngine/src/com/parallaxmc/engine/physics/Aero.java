@@ -414,14 +414,12 @@ public final class Aero {
         if (old == null) {
             return;
         }
-        burner = old.burner;
-        float total = 0;
+        restore(old.burner, old.amount());
+    }
+
+    public void restore(float level, float total) {
+        burner = level;
         int cap = 0;
-        for (Balloon b : old.balloons) {
-            if (!b.sealed) {
-                total += b.amount;
-            }
-        }
         for (Balloon b : balloons) {
             if (!b.sealed) {
                 cap += b.capacity;

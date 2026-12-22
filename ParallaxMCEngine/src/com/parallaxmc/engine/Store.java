@@ -1,6 +1,7 @@
 package com.parallaxmc.engine;
 
 import com.parallaxmc.engine.physics.Behavior;
+import com.parallaxmc.engine.physics.Cruise;
 import com.parallaxmc.engine.physics.SimWorld;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -139,6 +140,12 @@ public final class Store {
         } else if (s.behavior instanceof Behavior.Spin sp) {
             c.set("behavior", "spin");
             c.set("omega", (double) sp.omega);
+        } else if (s.behavior instanceof Cruise k) {
+            c.set("behavior", "cruise");
+            c.set("cruise", k.save());
+        }
+        if (s.aero != null && s.aero.hasHotAir()) {
+            c.set("hot-air", List.of((double) s.aero.burner, (double) s.aero.amount()));
         }
         Map<BlockState, Integer> palette = new HashMap<>();
         List<String> pal = new ArrayList<>();
@@ -269,6 +276,12 @@ public final class Store {
                     s.behavior = new Behavior.Shuttle(v.get(0), v.get(1), v.get(2), v.get(3), v.get(4).intValue());
                 } else if (b.equals("spin")) {
                     s.behavior = new Behavior.Spin((float) c.getDouble("omega"));
+                } else if (b.equals("cruise")) {
+                    s.behavior = Cruise.load(c.getDoubleList("cruise"));
+                }
+                List<Double> air = c.getDoubleList("hot-air");
+                if (s.aero != null && air.size() == 2) {
+                    s.aero.restore(air.get(0).floatValue(), air.get(1).floatValue());
                 }
                 List<Double> o = c.getDoubleList("origin");
                 List<Double> r = c.getDoubleList("rotation");

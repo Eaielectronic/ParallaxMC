@@ -67,19 +67,24 @@ public final class Vehicle {
         return new Vector3f(s.vx[i] + 0.5f - s.comX, s.vy[i] + 0.5f - s.comY, s.vz[i] + 0.5f - s.comZ);
     }
 
-    public float[] control(Structure s, int forward, int turn, int pitch, float thrust, float g) {
+    private Vector3f axis() {
+        Vector3f f = new Vector3f();
+        for (Vector3f dir : propDir) {
+            f.add(dir);
+        }
+        return f.lengthSquared() < 1e-6f ? f.set(0, 0, 1) : f.normalize();
+    }
+
+    public Vector3f heading(Structure s) {
+        return s.quat().transform(axis());
+    }
+
+    public float[] control(Structure s, float forward, float turn, int pitch, float thrust, float g) {
         Quaternionf q = s.quat();
         float m = Math.max(s.mass, 1f);
         Vector3f force = new Vector3f();
         Vector3f torque = new Vector3f();
-        Vector3f fwdLocal = new Vector3f();
-        for (Vector3f dir : propDir) {
-            fwdLocal.add(dir);
-        }
-        if (fwdLocal.lengthSquared() < 1e-6f) {
-            fwdLocal.set(0, 0, 1);
-        }
-        fwdLocal.normalize();
+        Vector3f fwdLocal = axis();
         Vector3f fwd = q.transform(new Vector3f(fwdLocal));
         Vector3f up = q.transform(new Vector3f(0, 1, 0));
         Vector3f right = new Vector3f(fwd).cross(up).normalize();
@@ -87,7 +92,7 @@ public final class Vehicle {
         Vector3f w = new Vector3f(s.ax, s.ay, s.az);
         float r2 = Math.max(s.radius * s.radius * 0.3f, 1f);
         float inertia = m * r2;
-        float power = forward > 0 ? 1f : forward < 0 ? -0.5f : 0f;
+        float power = forward > 0 ? forward : forward * 0.5f;
         if (power != 0f) {
             float accel = wings.length > 0 ? Math.max(thrust * 2.5f, g * 1.4f) : Math.abs(fwdLocal.y) > 0.7f ? g * 1.7f : thrust * 2.5f;
             float airflow = Math.max(0.2f, 1f - Math.max(0f, v.dot(fwd) * Math.signum(power)) / 45f);

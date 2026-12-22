@@ -237,7 +237,7 @@ public final class Catalog implements Listener {
             case "car", "kart", "truck", "bus", "monster", "tank" -> Material.MINECART;
             case "boat", "raft", "speedboat", "barge" -> Material.OAK_BOAT;
             case "ship" -> Material.SPRUCE_BOAT;
-            case "airship", "balloon" -> Material.WHITE_WOOL;
+            case "airship", "balloon", "skyhouse" -> Material.WHITE_WOOL;
             case "skiff" -> Material.END_STONE_BRICKS;
             case "plane", "glider" -> Material.ELYTRA;
             case "helico", "drone" -> Material.PHANTOM_MEMBRANE;

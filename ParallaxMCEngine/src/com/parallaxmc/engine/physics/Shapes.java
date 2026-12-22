@@ -184,7 +184,7 @@ public final class Shapes {
     private Shapes() {
     }
 
-    public static final List<String> NAMES = List.of("cube", "raft", "boat", "ship", "airship", "platform", "elevator", "carousel", "tower", "dominos", "ball", "ramp", "wall", "steps", "plane", "speedboat", "house", "bridge", "stairs", "barge", "car", "windmill", "pendulum", "door", "truck", "kart", "helico", "sub", "bus", "tank", "monster", "drone", "rocket", "ferris", "chainbridge", "seesaw", "bowling", "jenga", "stress", "rain", "balloon", "skiff", "glider");
+    public static final List<String> NAMES = List.of("cube", "raft", "boat", "ship", "airship", "platform", "elevator", "carousel", "tower", "dominos", "ball", "ramp", "wall", "steps", "plane", "speedboat", "house", "bridge", "stairs", "barge", "car", "windmill", "pendulum", "door", "truck", "kart", "helico", "sub", "bus", "tank", "monster", "drone", "rocket", "ferris", "chainbridge", "seesaw", "bowling", "jenga", "stress", "rain", "balloon", "skiff", "glider", "skyhouse");
 
     public static Built build(String type, int size) {
         Built b = new Built();
@@ -254,6 +254,7 @@ public final class Shapes {
                 int top = cy - r;
                 for (int[] c : new int[][] {{r - 1, r - 1}, {r + 1, r - 1}, {r - 1, r + 1}, {r + 1, r + 1}}) for (int y = 2; y <= top + 1; y++) if (!b.cells.containsKey(Structure.key(c[0], y, c[1]))) b.set(c[0], y, c[1], Material.SPRUCE_FENCE);
             }
+            case "skyhouse", "maison-volante" -> SkyHouse.build(b, clamp(size, 33, 61, 41) | 1);
             case "skiff", "levitite" -> {
                 int len = clamp(size, 7, 21, 11);
                 for (int z = 0; z < len; z++) for (int x = 0; x < 5; x++) b.set(x, 1, z, (x == 0 || x == 4) ? Material.DARK_OAK_PLANKS : Material.SPRUCE_PLANKS);

@@ -99,6 +99,8 @@ Shapes with no size range (`plane`, `glider`, `helico`, `drone`, `rocket`, `sub`
 
 `spawn block <block> [count]` creates that many separate one-block physical objects of any block, in a grid in front of you. They float or sink in water according to their material, like assembled structures. For example `spawn block chest 100` creates 100 chests. Tab completion lists the block names. The count goes up to 1000.
 
+`skyhouse` (33-61, default 41) is a two-floor house under a hot air balloon. It stays on the ground until a player walks in, then climbs 25 blocks and flies in a circle by itself. Sit on the seat behind the front door to fly it yourself; press sneak and sprint together to get up. It then circles from where you left it, or stays parked if you landed. Right-click a campfire with an empty hand to change the burner; when it is off, the house comes down and stays there until you light it again.
+
 A few shapes move on their own. `platform` goes back and forth along X, `elevator` goes up and down along Y, and `carousel` turns slowly.
 
 ### Rotation
