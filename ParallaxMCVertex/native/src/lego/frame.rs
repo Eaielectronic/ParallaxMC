@@ -2,6 +2,7 @@ use rapier3d::glamx::{DMat3, DQuat, DVec3, Quat, Vec3};
 
 const GRID_EPS: f64 = 1e-3;
 pub const SQUARE: f64 = 0.3 * std::f64::consts::PI / 180.0;
+const PLUMB: f64 = 5e-4;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
@@ -65,29 +66,23 @@ impl Frame {
     }
 
     pub fn squared(&self, pivot: DVec3) -> Frame {
-        let mut q = DQuat::IDENTITY;
-        let mut fixed: Option<DVec3> = None;
-        for _ in 0..2 {
+        let axes = |q: DQuat| {
             let m = DMat3::from_quat(q * self.rot);
-            let mut best: Option<(f64, DVec3, DVec3)> = None;
-            for c in [m.x_axis, m.y_axis, m.z_axis] {
-                if fixed.is_some_and(|f| c.dot(f).abs() > 0.5) {
-                    continue;
-                }
-                let a = c.abs();
-                let j = if a.x >= a.y && a.x >= a.z { 0 } else if a.y >= a.z { 1 } else { 2 };
-                let mut target = DVec3::ZERO;
-                target[j] = c[j].signum();
-                let off = c.dot(target).clamp(-1.0, 1.0).acos();
-                if off < SQUARE && best.is_none_or(|b| off < b.0) {
-                    best = Some((off, c, target));
-                }
+            [m.x_axis, m.y_axis, m.z_axis]
+        };
+        let mut q = DQuat::IDENTITY;
+        let Some(up) = axes(q).into_iter().max_by(|a, b| a.y.abs().total_cmp(&b.y.abs())) else { return *self };
+        let plumb = DVec3::Y * up.y.signum();
+        if up.x.hypot(up.z) < PLUMB {
+            q = DQuat::from_rotation_arc(up, plumb);
+        }
+        if let Some(side) = axes(q).into_iter().min_by(|a, b| a.y.abs().total_cmp(&b.y.abs())) {
+            let quarter = std::f64::consts::FRAC_PI_2;
+            let heading = side.x.atan2(side.z);
+            let off = (heading / quarter).round() * quarter - heading;
+            if off.abs() < SQUARE {
+                q = DQuat::from_rotation_y(off) * q;
             }
-            let Some((off, c, target)) = best else { break };
-            if off > 1e-12 {
-                q = DQuat::from_rotation_arc(c, target) * q;
-            }
-            fixed = Some(target);
         }
         if q == DQuat::IDENTITY {
             return *self;

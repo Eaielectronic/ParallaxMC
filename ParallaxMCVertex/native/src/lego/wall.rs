@@ -10,6 +10,7 @@ const LEVEL: f64 = 0.02;
 pub const JUMP: f64 = 1.3;
 const FLUSH: f64 = 0.004;
 const HALF: f64 = 0.3;
+const SLAB: usize = 6;
 const DEEP_IN: f64 = 0.25;
 
 fn over_floor(lat: &mut Lattice, probe: &Probe, foot: DVec3) -> bool {
@@ -97,6 +98,7 @@ struct Side {
     face: f64,
     across: f64,
     beside: usize,
+    corner: bool,
 }
 
 fn front(lat: &Lattice, probe: &Probe, side: &Side, column: usize, row: i32) -> Option<f64> {
@@ -115,9 +117,17 @@ fn front(lat: &Lattice, probe: &Probe, side: &Side, column: usize, row: i32) -> 
             } else {
                 y0 + Some(lat.tops[j as usize * layer + side.beside] as f64).filter(|t| t.is_finite()).unwrap_or(lat.cs)
             };
-            (y1 - floor > LEVEL).then(|| probe.side(side.axis, side.sign, side.face, side.across, side.across + lat.cs, floor, y1, lat.cs * OUT, lat.cs * DEEP)).flatten()
+            (y1 - floor > LEVEL).then(|| probe.side(side.axis, side.sign, side.face, side.across, side.across + lat.cs, floor, y1, lat.cs * OUT, lat.cs * DEEP, side.corner)).flatten()
         })
         .max_by(|a, b| (a * side.sign).total_cmp(&(b * side.sign)))
+}
+
+fn thickness(lat: &Lattice, x: usize) -> usize {
+    let layer = (lat.n.x * lat.n.z) as usize;
+    let solid = |y: &usize| lat.occ[*y] & SOLID != 0;
+    let above = (x..lat.occ.len()).step_by(layer).take(SLAB + 1).take_while(solid).count();
+    let below = (0..x / layer).rev().map(|j| j * layer + x % layer).take(SLAB + 1).take_while(solid).count();
+    above + below
 }
 
 pub(super) struct Inset {
@@ -141,15 +151,16 @@ pub(super) fn inset(lat: &Lattice, probe: &Probe, foot: DVec3, i: i32, j: i32, k
     if sx == 0.0 && sz == 0.0 {
         return None;
     }
+    let corner = sx != 0.0 && sz != 0.0 && thickness(lat, x) <= SLAB;
     let mut shift = DVec3::ZERO;
     if sx != 0.0 {
         let face = if sx > 0.0 { m0.x + cs } else { m0.x };
-        let side = Side { axis: 0, sign: sx, face, across: m0.z, beside: (g as i64 + sx as i64) as usize };
+        let side = Side { axis: 0, sign: sx, face, across: m0.z, beside: (g as i64 + sx as i64) as usize, corner };
         shift.x = front(lat, probe, &side, g, j).map_or(0.0, |f| f - face);
     }
     if sz != 0.0 {
         let face = if sz > 0.0 { m0.z + cs } else { m0.z };
-        let side = Side { axis: 2, sign: sz, face, across: m0.x + shift.x, beside: (g as i64 + sz as i64 * nx as i64) as usize };
+        let side = Side { axis: 2, sign: sz, face, across: m0.x + shift.x, beside: (g as i64 + sz as i64 * nx as i64) as usize, corner };
         shift.z = front(lat, probe, &side, g, j).map_or(0.0, |f| f - face);
     }
     (shift.x.abs() >= FLUSH || shift.z.abs() >= FLUSH).then_some(Inset { shift, sx, sz })

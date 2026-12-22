@@ -11,14 +11,16 @@ Une structure penchée est affichée au client avec des boîtes de shulker de 0,
 
 ## Ce que j'ai fait dans RustEngine
 
-Le code est dans `ParallaxMCVertex/native/src/lego/pack.rs` et `ParallaxMCVertex/native/src/boxes.rs`.
+Le code est dans `ParallaxMCVertex/native/src/lego/ramp.rs` et `ParallaxMCVertex/native/src/lego/pack.rs`.
 
-1. Repérer une rampe. Sur une structure immobile, si toutes les marches à moins d'un bloc du joueur font entre 0,02 et 0,2, c'est une rampe. Un escalier, avec des marches de 0,5, n'en est pas une.
-2. Marcher au pas du joueur. Sur une rampe, les boîtes du sol sont reposées dans le sens de la pente, tous les 0,225 en marche ou tous les 0,29 en sprint (avec hystérésis). Le joueur avance de 0,216 par tick en marche, et de 0,28 en sprint. Il passe donc une marche par tick, jamais deux. Le dessus de chaque boîte est interpolé sur la surface de la rampe. Dans l'autre sens, la grille de 0,25 est gardée, ce qui évite deux marches dans le même tick quand on marche en biais.
-3. Descendre. Sur une rampe, la gravité du joueur (attribut vanilla) passe à `vitesse × pente × 1,2`, plafonnée à 0,2. À chaque tick, le joueur tombe juste d'une marche et reste collé à la pente.
+1. Des paliers réguliers. La hauteur du sol penché est arrondie à des paliers perpendiculaires à la pente. Un palier fait 0,5 bloc de long tant que la marche reste sous 0,075 de haut, et jamais moins de 0,2 bloc. Au-delà de 35°, la grille normale est gardée. Deux marches ne tombent presque plus dans le même tick.
+2. La structure seule compte. Les paliers partent de l'origine de la structure, jamais de la position du joueur : une boîte de sol ne change pas de hauteur quand on marche dessus. Un sol presque plat (moins de 0,3°) suit la même règle ; seul le lacet est encore redressé pour garder les murs bien plats.
+3. Descendre. Sur une rampe, la gravité du joueur (attribut vanilla) suit sa vitesse et la pente, et il reste collé au sol.
 4. Plafond bas. Si une marche n'a pas la hauteur du joueur au-dessus d'elle, des boîtes sont empilées dessus. La marche dépasse alors 0,6 et ne se monte plus, comme sous un vrai plafond.
 
 ## Banc de test
 
 - `cargo test --release --lib rampe_droite -- --nocapture` : affiche la hauteur à chaque tick sur une rampe droite (montée et descente, marche et sprint, pente droite et en biais).
 - `plafond_bas_bloque_la_marche` : vérifie qu'on ne monte pas une marche sous un plafond trop bas.
+- `un_sol_penche_ne_freine_pas` : part des ticks freinés de 0 à 30°. Au-dessus de 12° il en reste (10 à 30 %), car les marches deviennent hautes pour des boîtes de 0,25.
+- `le_joueur_tombe_dans_le_trou` et `un_trou_laisse_passer_le_joueur` : au bord d'un trou dans un plancher tourné, les boîtes de coin sont ramenées à la vraie face du bloc.

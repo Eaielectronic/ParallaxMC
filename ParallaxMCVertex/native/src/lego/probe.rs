@@ -128,7 +128,8 @@ impl Probe<'_> {
         best
     }
 
-    pub(super) fn side(&self, ax: usize, sx: f64, face: f64, a0: f64, a1: f64, y0: f64, y1: f64, out: f64, deep: f64) -> Option<f64> {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn side(&self, ax: usize, sx: f64, face: f64, a0: f64, a1: f64, y0: f64, y1: f64, out: f64, deep: f64, corner: bool) -> Option<f64> {
         let mut seen: Vec<f64> = Vec::with_capacity(9);
         let step = 1.0 / 32.0;
         let n = ((out + deep) / step).ceil() as i32;
@@ -156,6 +157,9 @@ impl Probe<'_> {
                     prev = s;
                 }
             }
+        }
+        if corner {
+            return seen.into_iter().min_by(|a, b| (a * sx).total_cmp(&(b * sx)));
         }
         (!seen.is_empty()).then(|| seen.iter().sum::<f64>() / seen.len() as f64)
     }

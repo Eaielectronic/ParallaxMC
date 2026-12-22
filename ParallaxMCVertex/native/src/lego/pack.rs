@@ -5,7 +5,7 @@ use super::lattice::{EXPOSED, FILL, Lattice, RESERVED, SOLID};
 use super::shape::Table;
 use super::shell::Shell;
 use super::probe::Probe;
-use super::ramp::{Ramp, slope};
+use super::ramp::Terrace;
 use crate::contact::{self, Pill, Solid};
 
 pub const LATTICE: u8 = 0;
@@ -30,7 +30,6 @@ impl Cube {
     pub fn max(&self) -> DVec3 {
         self.min + DVec3::splat(self.size)
     }
-
 }
 
 const UP: f64 = 0.75;
@@ -49,7 +48,6 @@ pub struct View {
     pub fine: f64,
     pub floors: f64,
     pub lod: [f64; 4],
-    pub pace: f64,
     pub pad: bool,
     pub fall: f64,
     pub ground: f64,
@@ -78,7 +76,6 @@ impl View {
             fine: 1.0,
             floors: 1.9,
             lod: [0.0, 0.7, 1.4, 2.8],
-            pace: 0.0,
             pad: false,
             fall,
             ground: foot.y,
@@ -138,11 +135,11 @@ pub struct Packed {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Top {
-    pub(super) j: i32,
-    pub(super) t: f64,
-    pub(super) refined: bool,
-    pub(super) steep: bool,
+struct Top {
+    j: i32,
+    t: f64,
+    refined: bool,
+    steep: bool,
 }
 
 #[derive(Clone, Default)]
@@ -154,7 +151,6 @@ pub struct Scratch {
     pub rough: parallaxmc_engine::fast::FastMap<IVec3, bool>,
     origin: [IVec3; 4],
     dims: [IVec3; 4],
-    pitch: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -167,7 +163,7 @@ struct Node {
 
 const IN_RADIUS: u8 = 1;
 const IN_FLOORS: u8 = 2;
-pub(super) const IN_FINE: u8 = 4;
+const IN_FINE: u8 = 4;
 
 fn climb(view: &View) -> f64 {
     super::player::STEP + (view.up - UP).max(0.0)
@@ -214,6 +210,8 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
     sc.reach.resize(cols, 0);
     let col = |i: i32, k: i32| (k * n.x + i) as usize;
     let y_org = lat.cell_min(lat.lo).y;
+    let terrace = Terrace::new(frame);
+    st.ramp = terrace.as_ref().map_or(0.0, |r| r.tan);
     for k in 0..n.z {
         for i in 0..n.x {
             let m = lat.cell_min(lat.lo + IVec3::new(i, 0, k));
@@ -252,8 +250,10 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
                     break;
                 }
                 let probed = top_of(lat, &probe, x, m.x, y0, m.z).map(|(t, steep)| (t, steep || lat.occ[x] & FILL != 0));
+                let tread = terrace.as_ref().filter(|_| probed.is_some_and(|(_, steep)| !steep));
+                let probed = probed.map(|(t, steep)| (t + tread.map_or(0.0, |r| r.level(m, cs)), steep));
                 let found = match probed {
-                    Some((t, steep)) if (t < top - 1e-5 || t - top > 0.004) && t <= floor_hi + cs => Top { j, t, refined: true, steep },
+                    Some((t, steep)) if (t < top - 1e-5 || t - top > if tread.is_some() { 1e-5 } else { 0.004 }) && t <= floor_hi + cs => Top { j, t, refined: true, steep },
                     Some((_, steep)) => Top { j, t: top, refined: false, steep },
                     _ => Top { j, t: top, refined: false, steep: false },
                 };
@@ -263,78 +263,6 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
         }
     }
     let footprint = |lo: DVec3, s: f64| lo.x < foot.x + 0.3 && lo.x + s > foot.x - 0.3 && lo.z < foot.z + 0.3 && lo.z + s > foot.z - 0.3;
-    let c0 = lat.cell_min(lat.lo);
-    let near = move |i: i32, k: i32| {
-        let m = DVec3::new(c0.x + i as f64 * cs, 0.0, c0.z + k as f64 * cs);
-        let dx = (foot.x - (m.x + cs * 0.5)).abs() - cs * 0.5;
-        let dz = (foot.z - (m.z + cs * 0.5)).abs() - cs * 0.5;
-        dx.max(dz)
-    };
-    let ramp = slope(&sc.tops, &sc.reach, col, n, &near, cs);
-    if let Some(Ramp { ux, uz, along_x, tan }) = ramp {
-        st.ramp = tan;
-        let pitch = if view.pace > SPRINT_PACE + PACE_HYST { SPRINT_PITCH } else if view.pace < SPRINT_PACE - PACE_HYST { WALK_PITCH } else if sc.pitch > 0.0 { sc.pitch } else { WALK_PITCH };
-        sc.pitch = pitch;
-        let mut field: Vec<Option<f64>> = vec![None; cols];
-        let (mut lo_x, mut lo_z, mut hi_x, mut hi_z) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for k in 0..n.z {
-            for i in 0..n.x {
-                let g = col(i, k);
-                if sc.reach[g] & IN_FINE == 0 {
-                    continue;
-                }
-                let Some(t) = sc.tops[g].filter(|t| !t.steep) else { continue };
-                field[g] = Some(t.t);
-                sc.done[g] = true;
-                lat.occ[t.j as usize * nxz + g] |= RESERVED;
-                let m = lat.cell_min(lat.lo + IVec3::new(i, 0, k));
-                if footprint(DVec3::new(m.x, 0.0, m.z), cs) {
-                    st.under = st.under.max(t.t);
-                }
-                lo_x = lo_x.min(m.x);
-                lo_z = lo_z.min(m.z);
-                hi_x = hi_x.max(m.x + cs);
-                hi_z = hi_z.max(m.z + cs);
-            }
-        }
-        let (ox, oz) = (if ux { cs } else { 0.0 }, if uz { cs } else { 0.0 });
-        let sample = |i: i32, k: i32| if i < 0 || k < 0 || i >= n.x || k >= n.z { None } else { field[col(i, k)] };
-        let height = |x: f64, z: f64| -> Option<f64> {
-            let fi = (x - c0.x - ox) / cs;
-            let fk = (z - c0.z - oz) / cs;
-            let (i, k) = (fi.floor() as i32, fk.floor() as i32);
-            let (u, w) = (fi - i as f64, fk - k as f64);
-            let mut sum = 0.0;
-            let mut wt = 0.0;
-            for (di, dk, f) in [(0, 0, (1.0 - u) * (1.0 - w)), (1, 0, u * (1.0 - w)), (0, 1, (1.0 - u) * w), (1, 1, u * w)] {
-                if let Some(v) = sample(i + di, k + dk) {
-                    sum += v * f;
-                    wt += f;
-                }
-            }
-            if wt > 1e-6 { Some(sum / wt) } else { None }
-        };
-        let owner = |x: f64, z: f64| {
-            let i = ((x - c0.x) / cs).floor() as i32;
-            let k = ((z - c0.z) / cs).floor() as i32;
-            sample(i, k).is_some()
-        };
-        if lo_x < hi_x {
-            let (px, pz) = if along_x { (pitch, cs) } else { (cs, pitch) };
-            let (bx, bz) = if along_x { (0.0, c0.z) } else { (c0.x, 0.0) };
-            for a in ((lo_x - bx) / px).floor() as i32..=((hi_x - cs - bx) / px).ceil() as i32 {
-                for b in ((lo_z - bz) / pz).floor() as i32..=((hi_z - cs - bz) / pz).ceil() as i32 {
-                    let (x, z) = (bx + a as f64 * px, bz + b as f64 * pz);
-                    if !owner(x + cs * 0.5, z + cs * 0.5) {
-                        continue;
-                    }
-                    let Some(top) = height(x + ox, z + oz) else { continue };
-                    out.push(Cube { min: DVec3::new(x, top - cs, z), size: cs, key: IVec3::new(a * 8 + 4, if along_x { 2 } else { 3 }, b), kind: FLOOR });
-                    st.floors += 1;
-                }
-            }
-        }
-    }
     let brow = headroom(shell, table, frame, view);
     let even = |v: i32| v.rem_euclid(2) == 0;
     let i0 = if even(lat.lo.x) { 0 } else { 1 };
@@ -389,7 +317,7 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
     }
     let edges: Vec<DVec3> = (0..cols)
         .map(|g| {
-            let top = sc.tops[g].filter(|t| !sc.done[g] && t.refined && !t.steep && sc.reach[g] & IN_FINE != 0)?;
+            let top = sc.tops[g].filter(|t| !sc.done[g] && t.refined && sc.reach[g] & IN_FINE != 0)?;
             super::wall::inset(lat, &probe, foot, g as i32 % n.x, top.j, g as i32 / n.x)
         })
         .map(|s| s.map_or(DVec3::ZERO, |s| s.shift))
@@ -587,10 +515,6 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
 
 const LOD_HYST: f64 = 0.3;
 const BLOCK_LAYERS: i32 = 3;
-const WALK_PITCH: f64 = 0.225;
-const SPRINT_PITCH: f64 = 0.29;
-const SPRINT_PACE: f64 = 0.248;
-const PACE_HYST: f64 = 0.012;
 
 fn visit(lat: &Lattice, view: &View, sc: &Scratch, l: usize, p: IVec3, out: &mut Vec<Cube>, st: &mut Packed, prev: &parallaxmc_engine::fast::FastMap<IVec3, bool>, next: &mut parallaxmc_engine::fast::FastMap<IVec3, bool>) {
     let d = sc.dims[l];

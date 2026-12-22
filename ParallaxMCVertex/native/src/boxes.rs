@@ -78,7 +78,6 @@ impl Vertex {
                 view.up += rise;
                 view.ground = ground;
                 view.down += foot.y - ground;
-                view.pace = DVec3::new(own.x, 0.0, own.z).length();
                 cubes.clear();
                 let lg = self.players.get_mut(&pid).unwrap().lego.entry(*id).or_default();
                 lg.used = tick;

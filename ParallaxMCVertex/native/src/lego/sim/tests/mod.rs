@@ -9,10 +9,12 @@ use super::scene::{self, Scene};
 mod bac;
 
 mod ecart;
+mod freins;
 mod longe;
 mod mur;
 mod pose;
 mod saut;
+mod trou;
 
 fn deg(d: f32) -> f32 {
     d.to_radians()
