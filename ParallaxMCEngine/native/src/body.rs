@@ -257,7 +257,6 @@ pub struct Body {
     pub calm: u16,
     pub heaped: bool,
     pub rest: u16,
-    pub left_rest: u32,
     pub rest_pos: DVec3,
     pub rest_rot: Quat,
     pub born: u32,

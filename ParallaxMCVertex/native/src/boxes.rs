@@ -15,10 +15,9 @@ impl Vertex {
             changes.clear();
             let p = &self.players[&pid];
             let flags = p.flags;
-            let pending_boxes: DVec3 = p.push_sent.iter().filter(|(t, _)| *t != tick).map(|(_, v)| *v).sum();
-            let foot = p.pos + p.ahead(true) + p.d + pending_boxes + p.push_now.map_or(DVec3::ZERO, |(v, _)| v);
+            let foot = p.pos + p.ahead(true) + p.d + p.pushed();
             let (carrier, airborne, pvel, d) = (p.carrier, p.airborne, p.vel_s, p.d);
-            let height = if flags & PF_SNEAK != 0 { 1.5 } else { 1.8 };
+            let height = p.height();
             let ack = p.box_ack;
             let ground = if p.on_ground && p.steep_now == DVec3::ZERO { foot.y } else { (p.ground + p.d.y).clamp(foot.y - JUMP, foot.y) };
             self.players.get_mut(&pid).unwrap().ground = ground;

@@ -113,7 +113,6 @@ impl World {
             calm: 0,
             heaped: false,
             rest: 0,
-            left_rest: 0,
             rest_pos: com_world,
             rest_rot: rot,
             born: self.tick,

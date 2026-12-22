@@ -615,7 +615,6 @@ impl World {
     }
 
     pub(super) fn update_rest(&mut self) {
-        let tick = self.tick;
         let ids = self.order.clone();
         for id in ids {
             let b = &self.bodies[&id];
@@ -628,7 +627,6 @@ impl World {
             let angle = |a: Quat, c: Quat| 2.0 * (a.dot(c).abs().min(1.0) as f64).acos() * radius;
             if b.rest >= REST_TICKS {
                 if pos.distance(b.rest_pos) > REST_BAND || angle(rot, b.rest_rot) > REST_BAND {
-                    b.left_rest = tick;
                     b.rest = 0;
                     b.rest_pos = pos;
                     b.rest_rot = rot;

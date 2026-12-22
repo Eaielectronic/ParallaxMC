@@ -36,7 +36,6 @@ public final class Rider implements Session.Part {
     public double vertComp;
     public double gravitySent = -1;
     public int slideSent = -1;
-    public int crushCooldown;
     public int correctionCooldown;
     public final ArrayDeque<double[]> pending = new ArrayDeque<>();
     public double lastY = Double.NaN;

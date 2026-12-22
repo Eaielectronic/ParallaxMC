@@ -149,17 +149,4 @@ impl Vertex {
             world.weights.push((p.carrier, Vec3::new(0.0, -mass * g, 0.0), pt));
         }
     }
-
-    pub(crate) fn push_tolerance(&self, world: &World, id: i32, carrier: i32, lag: u32) -> f64 {
-        let b = &world.bodies[&id];
-        let rb = &world.lanes[b.lane].bodies[b.handle];
-        let speed = rb.linvel().length() as f64 + rb.angvel().length() as f64 * b.radius as f64;
-        if id == carrier {
-            return (speed * 0.05 * (lag + 2) as f64).min(PUSH_LAG_MAX);
-        }
-        if world.tick.wrapping_sub(b.left_rest) <= lag + PUSH_GRACE {
-            return PUSH_DEEP;
-        }
-        PUSH_SHALLOW + (speed * 0.05 * (lag + 1) as f64).min(PUSH_LAG_MAX)
-    }
 }

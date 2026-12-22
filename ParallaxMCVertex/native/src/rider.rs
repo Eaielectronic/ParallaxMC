@@ -52,8 +52,6 @@ pub struct Player {
     pub lag: usize,
     pub trail: std::collections::VecDeque<DVec3>,
     pub keeper: crate::keeper::Keeper,
-    pub push_last: Option<(DVec3, DVec3, u32)>,
-    pub push_mute: u32,
     pub push_sent: std::collections::VecDeque<(u32, DVec3)>,
     pub yaw: f32,
     pub keys: u8,
@@ -75,11 +73,6 @@ pub struct Player {
 
 pub(crate) const REACH: f64 = 2.7;
 
-pub(crate) const PUSH_DEEP: f64 = 0.45;
-pub(crate) const PUSH_SHALLOW: f64 = 0.12;
-pub(crate) const PUSH_LAG_MAX: f64 = 0.3;
-pub(crate) const PUSH_GRACE: u32 = 4;
-pub(crate) const PUSH_RIDE: f64 = 0.04;
 pub(crate) const FALL_FAST: f64 = -0.2;
 pub(crate) const SLIDE_LEVEL: f32 = 0.9986;
 pub(crate) const HOLD_GAIN: f64 = 0.1;
@@ -96,7 +89,6 @@ pub(crate) const STEEP_NEAR: f64 = 0.35;
 pub(crate) const STEEP_SIDE: f64 = 0.28;
 pub(crate) const STEEP_LEAD: f64 = 2.0;
 pub(crate) const STEEP_STEP_UP: f64 = 0.6;
-pub(crate) const PUSH_FLY_STILL: f32 = 0.5;
 pub(crate) const STEEP_OVER: f64 = 0.05;
 pub(crate) const STEEP_TERRAIN: i32 = 3;
 pub(crate) const STEEP_RECENT: u32 = 2;
@@ -105,8 +97,6 @@ pub(crate) const HOLD_MAX: f64 = 0.05;
 pub(crate) const HOLD_RESET: f64 = 0.8;
 pub(crate) const HOLD_MOVING: f64 = 0.01;
 pub(crate) const FALL_SPARE: usize = 4;
-pub(crate) const PUSH_RIDE_MAX: f64 = 0.6;
-pub(crate) const RIDE_EDGE: f64 = 0.28;
 pub(crate) const CALM_TICKS: u32 = 8;
 pub(crate) const CLEAR_GAP: f64 = 0.15;
 pub(crate) const CLEAR_MISS: u32 = 3;
@@ -118,7 +108,6 @@ pub(crate) const KEYS_MOVE: u8 = KEY_FORWARD | KEY_BACK | KEY_LEFT | KEY_RIGHT;
 pub(crate) const ARRIVE_SPARE: usize = 6;
 pub(crate) const TELEPORT_JUMP: f64 = 6.0;
 pub(crate) const UNHEARD_MAX: u32 = 4;
-pub(crate) const PUSH_AHEAD: f64 = 0.6;
 pub(crate) const PAD_FALL: f64 = -0.25;
 pub(crate) const ARRIVE_MAX: u32 = 20;
 
@@ -138,6 +127,14 @@ pub(crate) fn yaw_delta_degrees(q: Quat) -> f32 {
 }
 
 impl Player {
+    pub fn height(&self) -> f64 {
+        if self.flags & PF_SNEAK != 0 { 1.5 } else { 1.8 }
+    }
+
+    pub fn pushed(&self) -> DVec3 {
+        self.push_sent.iter().map(|(_, v)| *v).sum()
+    }
+
     pub fn wish(&self, ground: bool) -> DVec3 {
         let k = self.keys;
         let mut f = ((k & KEY_FORWARD != 0) as i32 - (k & KEY_BACK != 0) as i32) as f64 * 0.98;

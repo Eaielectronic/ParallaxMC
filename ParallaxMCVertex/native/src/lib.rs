@@ -6,6 +6,7 @@ mod carry;
 mod contact;
 mod keeper;
 mod pose;
+mod push;
 mod rider;
 mod slope;
 mod support;
@@ -106,8 +107,6 @@ impl Vertex {
             lag: 1,
             trail: std::collections::VecDeque::new(),
             keeper: crate::keeper::Keeper::default(),
-            push_last: None,
-            push_mute: 0,
             push_sent: std::collections::VecDeque::new(),
             yaw: 0.0,
             keys: 0,

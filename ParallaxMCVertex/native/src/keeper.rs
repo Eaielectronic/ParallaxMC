@@ -37,7 +37,7 @@ fn nearest_clear(near: &[Solid], body: Pill, foot: DVec3, terrain: &impl Fn(DVec
 }
 
 impl Vertex {
-    fn solid_of<'a>(&'a self, b: &Body, pose: (DVec3, Quat)) -> Solid<'a> {
+    pub(crate) fn solid_of<'a>(&'a self, b: &Body, pose: (DVec3, Quat)) -> Solid<'a> {
         Solid { shell: &self.shells[&b.id], table: &self.shapes, frame: crate::lego::Frame::new(pose.0, pose.1, b.proto.com) }
     }
 
@@ -83,8 +83,8 @@ impl Vertex {
     }
 
     fn keep(&self, world: &World, p: &Player) -> (Vec<(i32, DVec3)>, Option<DVec3>) {
-        let pos = p.pos + p.ahead(false);
-        let height = if p.flags & PF_SNEAK != 0 { 1.5 } else { 1.8 };
+        let pos = p.pos + p.ahead(false) + p.pushed();
+        let height = p.height();
         let mut ids: Vec<i32> = Vec::new();
         let mut near: Vec<Solid> = Vec::new();
         let mut speed = 0.0f64;

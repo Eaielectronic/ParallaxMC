@@ -133,14 +133,6 @@ impl Lattice {
         self.flags(c) & SOLID != 0
     }
 
-    pub fn solid_world(&self, p: DVec3) -> Option<bool> {
-        if self.cs <= 0.0 {
-            return None;
-        }
-        let c = ((p - self.org) / self.cs).floor().as_ivec3();
-        self.at(c).map(|i| self.occ[i] & (SOLID | SOFT) == SOLID)
-    }
-
     #[inline(always)]
     pub fn cell_min(&self, c: IVec3) -> DVec3 {
         self.org + c.as_dvec3() * self.cs
