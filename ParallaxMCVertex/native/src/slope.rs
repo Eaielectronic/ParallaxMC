@@ -1,5 +1,22 @@
 use crate::prelude::*;
 
+const STEEP_COS: f32 = 0.643;
+const STEEP_WALL: f32 = 0.05;
+const STEEP_PUSH: f64 = 0.3;
+const SLIDE_GRAVITY: f64 = 0.05;
+const SLIDE_REST: f64 = 0.1;
+const STEEP_SINK: f64 = 0.9;
+const STEEP_ABOVE: f64 = 1.0;
+const STEEP_BELOW: f64 = 0.9;
+const STEEP_NEAR: f64 = 0.35;
+const STEEP_SIDE: f64 = 0.28;
+const STEEP_LEAD: f64 = 2.0;
+const STEEP_STEP_UP: f64 = 0.6;
+const STEEP_OVER: f64 = 0.05;
+const STEEP_TERRAIN: i32 = 3;
+const STEEP_RECENT: u32 = 2;
+const STEEP_SPAN: f64 = 0.35;
+
 impl Vertex {
     pub fn face_under(&self, world: &World, b: &Body, foot: DVec3) -> Option<(Vec3, f64)> {
         crate::scene::face_below(&self.solid_of(world, b), foot + DVec3::Y * STEEP_ABOVE, STEEP_ABOVE + STEEP_BELOW)
@@ -49,9 +66,9 @@ impl Vertex {
                     let q = self.poses.now(world, b).1;
                     ![Vec3::X, Vec3::Y, Vec3::Z].iter().any(|a| (q * *a).y.abs() >= SLIDE_LEVEL)
                 }));
-                let foot = p.pos + p.ahead(true) + p.d;
+                let foot = p.foot();
                 let walk = DVec3::new(p.vel_s.x, 0.0, p.vel_s.z);
-                let grounded = p.on_ground || p.carry_now.is_some_and(|c| !c.airborne);
+                let grounded = p.on_ground || p.now.carry.is_some_and(|c| !c.airborne);
                 let terrain = rays.iter().any(|(dx, dz)| (0..=STEEP_TERRAIN).any(|k| world.class_at(foot + DVec3::new(*dx, -(k as f64) * 0.1 - 0.02, *dz)) == terrain::SOLID));
                 let mut under: Vec<(Vec3, f64)> = Vec::new();
                 let mut front: Vec<(Vec3, f64)> = Vec::new();
@@ -101,90 +118,11 @@ impl Vertex {
                 }
             }
             let p = self.players.get_mut(&pid).unwrap();
-            p.steep_now = push;
+            p.now.steep = push;
             p.steep_sent.push_back(push);
             while p.steep_sent.len() > p.lag.max(1) {
                 p.steep_sent.pop_front();
             }
-        }
-    }
-
-    pub(crate) fn emit_calm(&mut self, world: &mut World) {
-        let pids: Vec<i32> = self.players.keys().copied().collect();
-        for pid in pids {
-            let p = &self.players[&pid];
-            let calm = if p.keys & KEYS_MOVE == 0 { p.calm_ticks.saturating_add(1) } else { 0 };
-            let mut clear = false;
-            let mut tested = false;
-            if self.cfg.slide && p.carrier != -1 && p.flags & PF_SEATED == 0 && calm >= CALM_TICKS
-                && let Some(b) = world.bodies.get(&p.carrier) {
-                    let foot = p.pos + p.ahead(true) + p.d;
-                    let gap = CLEAR_GAP + 2.0 * DVec3::new(p.d.x, 0.0, p.d.z).length();
-                    let q = self.poses.now(world, b).1;
-                    let level = [Vec3::X, Vec3::Y, Vec3::Z].iter().any(|a| (q * *a).y.abs() >= SLIDE_LEVEL);
-                    tested = true;
-                    clear = level && !self.solid_of(world, b).overlaps(crate::brace::chest(gap), foot);
-                }
-            let drift = {
-                let n = p.trail.len();
-                let m = p.vel_hist.len();
-                let lag = p.lag.max(1);
-                if p.carrier != -1 && m >= DRIFT_TICKS && n >= lag + DRIFT_TICKS {
-                    let walked: DVec3 = p.vel_hist.iter().skip(m - DRIFT_TICKS).copied().sum();
-                    let carried: DVec3 = p.trail.iter().skip(n - lag - DRIFT_TICKS).take(DRIFT_TICKS).copied().sum();
-                    DVec3::new(walked.x - carried.x, 0.0, walked.z - carried.z).length() / DRIFT_TICKS as f64
-                } else {
-                    0.0
-                }
-            };
-            let dropped = {
-                let n = p.trail.len();
-                let m = p.vel_hist.len();
-                let lag = p.lag.max(1);
-                if p.carrier != -1 && m >= 2 && n >= lag + 2 {
-                    let dev = |i: usize| {
-                        let v = p.vel_hist[m - 1 - i] - p.trail[n - 1 - lag - i];
-                        DVec3::new(v.x, 0.0, v.z)
-                    };
-                    let (a, b) = (dev(0), dev(1));
-                    a.length() > DROP_MAX && b.length() > DROP_MAX && a.dot(b) > 0.0
-                } else {
-                    false
-                }
-            };
-            let drift = if dropped { drift.max(DRIFT_MAX * 2.0) } else { drift };
-            if drift > DRIFT_MAX {
-                clear = false;
-            }
-            let grounded = p.carry_now.is_some_and(|c| !c.airborne);
-            let (hold, hold_v) = match world.bodies.get(&p.carrier) {
-                Some(b) if self.cfg.hold && p.steep_now == DVec3::ZERO && calm >= CALM_TICKS && grounded && p.flags & PF_SEATED == 0 && p.d.length() > HOLD_MOVING => {
-                    let (bp, bq) = self.poses.now(world, b);
-                    let foot = p.pos + p.ahead(true) + p.d;
-                    let local = bq.inverse() * (foot - bp).as_vec3();
-                    match p.hold {
-                        Some((id, a)) if id == p.carrier => {
-                            let err = bp + (bq * a).as_dvec3() - foot;
-                            let err = DVec3::new(err.x, 0.0, err.z);
-                            if err.length() > HOLD_RESET {
-                                (Some((p.carrier, local)), DVec3::ZERO)
-                            } else {
-                                let v = err * HOLD_GAIN;
-                                (Some((id, a)), if v.length() > HOLD_MAX { v.normalize() * HOLD_MAX } else { v })
-                            }
-                        }
-                        _ => (Some((p.carrier, local)), DVec3::ZERO),
-                    }
-                }
-                _ => (None, DVec3::ZERO),
-            };
-            let p = self.players.get_mut(&pid).unwrap();
-            p.hold = hold;
-            p.hold_v = hold_v;
-            p.drift = drift;
-            p.calm_ticks = calm;
-            p.blocked = if clear || !tested { 0 } else { p.blocked + 1 };
-            p.clear = clear || (tested && p.clear && p.blocked < CLEAR_MISS && drift <= DRIFT_MAX);
         }
     }
 }

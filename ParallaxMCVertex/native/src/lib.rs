@@ -2,9 +2,11 @@ pub mod lego;
 
 mod boxes;
 mod brace;
+mod calm;
 mod carry;
 mod contact;
 mod keeper;
+mod motion;
 mod pose;
 mod push;
 mod rider;
@@ -31,6 +33,12 @@ pub const OUT_PUSH: u8 = 7;
 pub const OUT_RIDE: u8 = 13;
 pub const OUT_BOX_SYNC: u8 = 14;
 pub const OUT_SETBACK: u8 = 16;
+
+const STALE_MAX: usize = 3;
+const ARRIVE_SPARE: usize = 6;
+const TELEPORT_JUMP: f64 = 6.0;
+const UNHEARD_MAX: u32 = 4;
+const ARRIVE_MAX: u32 = 20;
 
 pub(crate) mod prelude {
     pub use std::collections::HashSet;
@@ -93,16 +101,12 @@ impl Vertex {
             boxes: lego::player::Slots::new(slots),
             box_ack: false,
             proxy: None,
-            d: DVec3::ZERO,
             vel: DVec3::ZERO,
             box_cache: None,
             vel_s: DVec3::ZERO,
             lego: HashMap::new(),
             ride: lego::ride::Ride::default(),
-            carry_now: None,
-            push_now: None,
-            lift_now: None,
-            ramp: 0.0,
+            now: motion::Motion::default(),
             ground: f64::NEG_INFINITY,
             lag: 1,
             trail: std::collections::VecDeque::new(),
@@ -111,8 +115,6 @@ impl Vertex {
             yaw: 0.0,
             keys: 0,
             steep_sent: std::collections::VecDeque::new(),
-            brace_now: DVec3::ZERO,
-            steep_now: DVec3::ZERO,
             u_model: DVec3::ZERO,
             u_hist: std::collections::VecDeque::new(),
             calm_ticks: 0,
@@ -123,7 +125,6 @@ impl Vertex {
             unheard: 0,
             drift: 0.0,
             hold: None,
-            hold_v: DVec3::ZERO,
         });
         let pos = match p.keeper.waiting {
             Some((body, at)) if flags & PF_WAIT != 0 => self.poses.frame(world, body).map_or(at, |f| f.world(at)),

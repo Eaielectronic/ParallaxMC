@@ -675,7 +675,7 @@ impl Sim {
     pub fn state(&self) -> String {
         let p = &self.e.layer.players[&PID];
         let v = |a: DVec3| format!("({:+.3} {:+.3} {:+.3})", a.x, a.y, a.z);
-        format!("porteur {} air {} lag {} porté {} avance {} poussé {} appui {:?} attend {} tenue {} pente {} mur {}", p.carrier, p.airborne as u8, p.lag, v(p.d), v(p.ahead(true)), v(p.pushed()), p.lift_now.map(|s| s.top), p.keeper.waiting.is_some() as u8, v(p.hold_v), v(p.steep_now), v(p.brace_now))
+        format!("porteur {} air {} lag {} porté {} avance {} poussé {} appui {:?} attend {} tenue {} pente {} mur {}", p.carrier, p.airborne as u8, p.lag, v(p.now.along()), v(p.ahead(true)), v(p.pushed()), p.now.support.map(|s| s.top), p.keeper.waiting.is_some() as u8, v(p.now.hold), v(p.now.steep), v(p.now.brace))
     }
 
     pub fn setbacks(&self) -> u32 {

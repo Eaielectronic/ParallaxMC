@@ -17,9 +17,6 @@ pub const KEY_RIGHT: u8 = 8;
 pub const KEY_SPRINT: u8 = 16;
 pub const KEY_SNEAK: u8 = 32;
 pub const KEY_JUMP: u8 = 64;
-pub(crate) const RAMP_GRAVITY: f64 = 1.2;
-pub(crate) const MAX_RAMP_GRAVITY: f64 = 0.2;
-pub(crate) const GRAVITY_STEP: f64 = 0.005;
 
 pub struct Player {
     pub pos: DVec3,
@@ -35,16 +32,12 @@ pub struct Player {
     pub boxes: crate::lego::player::Slots,
     pub box_ack: bool,
     pub proxy: Option<(RigidBodyHandle, ColliderHandle)>,
-    pub d: DVec3,
     pub vel: DVec3,
     pub box_cache: Option<(DVec3, u8)>,
     pub vel_s: DVec3,
     pub lego: HashMap<i32, crate::lego::Lego>,
     pub ride: crate::lego::ride::Ride,
-    pub carry_now: Option<crate::lego::ride::Carried>,
-    pub push_now: Option<(DVec3, bool)>,
-    pub lift_now: Option<crate::lego::player::Support>,
-    pub ramp: f64,
+    pub now: crate::motion::Motion,
     pub ground: f64,
     pub lag: usize,
     pub trail: std::collections::VecDeque<DVec3>,
@@ -53,8 +46,6 @@ pub struct Player {
     pub yaw: f32,
     pub keys: u8,
     pub steep_sent: std::collections::VecDeque<DVec3>,
-    pub brace_now: DVec3,
-    pub steep_now: DVec3,
     pub u_model: DVec3,
     pub u_hist: std::collections::VecDeque<DVec3>,
     pub calm_ticks: u32,
@@ -65,47 +56,11 @@ pub struct Player {
     pub unheard: u32,
     pub drift: f64,
     pub hold: Option<(i32, Vec3)>,
-    pub hold_v: DVec3,
 }
 
 pub(crate) const REACH: f64 = 2.7;
 
-pub(crate) const FALL_FAST: f64 = -0.2;
 pub(crate) const SLIDE_LEVEL: f32 = 0.9986;
-pub(crate) const HOLD_GAIN: f64 = 0.1;
-pub(crate) const STEEP_COS: f32 = 0.643;
-pub(crate) const STEEP_WALL: f32 = 0.05;
-pub(crate) const STEEP_PUSH: f64 = 0.3;
-pub(crate) const SLIDE_GRAVITY: f64 = 0.05;
-pub(crate) const SLIDE_REST: f64 = 0.1;
-pub(crate) const STEEP_SINK: f64 = 0.9;
-pub(crate) const STEEP_ABOVE: f64 = 1.0;
-pub(crate) const STEEP_BELOW: f64 = 0.9;
-pub(crate) const STEEP_NEAR: f64 = 0.35;
-pub(crate) const STEEP_SIDE: f64 = 0.28;
-pub(crate) const STEEP_LEAD: f64 = 2.0;
-pub(crate) const STEEP_STEP_UP: f64 = 0.6;
-pub(crate) const STEEP_OVER: f64 = 0.05;
-pub(crate) const STEEP_TERRAIN: i32 = 3;
-pub(crate) const STEEP_RECENT: u32 = 2;
-pub(crate) const STEEP_SPAN: f64 = 0.35;
-pub(crate) const HOLD_MAX: f64 = 0.05;
-pub(crate) const HOLD_RESET: f64 = 0.8;
-pub(crate) const HOLD_MOVING: f64 = 0.01;
-pub(crate) const FALL_SPARE: usize = 4;
-pub(crate) const CALM_TICKS: u32 = 8;
-pub(crate) const CLEAR_GAP: f64 = 0.25;
-pub(crate) const CLEAR_MISS: u32 = 3;
-pub(crate) const STALE_MAX: usize = 3;
-pub(crate) const DRIFT_TICKS: usize = 10;
-pub(crate) const DRIFT_MAX: f64 = 0.06;
-pub(crate) const DROP_MAX: f64 = 0.1;
-pub(crate) const KEYS_MOVE: u8 = KEY_FORWARD | KEY_BACK | KEY_LEFT | KEY_RIGHT;
-pub(crate) const ARRIVE_SPARE: usize = 6;
-pub(crate) const TELEPORT_JUMP: f64 = 6.0;
-pub(crate) const UNHEARD_MAX: u32 = 4;
-pub(crate) const PAD_FALL: f64 = -0.25;
-pub(crate) const ARRIVE_MAX: u32 = 20;
 
 #[inline]
 pub(crate) fn yaw_delta_degrees(q: Quat) -> f32 {
@@ -125,6 +80,10 @@ pub(crate) fn yaw_delta_degrees(q: Quat) -> f32 {
 impl Player {
     pub fn height(&self) -> f64 {
         if self.flags & PF_SNEAK != 0 { 1.5 } else { 1.8 }
+    }
+
+    pub fn foot(&self) -> DVec3 {
+        self.pos + self.ahead(true) + self.now.along() + self.pushed()
     }
 
     pub fn pushed(&self) -> DVec3 {

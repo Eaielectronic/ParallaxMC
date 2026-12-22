@@ -17,10 +17,10 @@ impl Vertex {
         for pid in pids {
             let p = &self.players[&pid];
             let carrier = p.carrier;
-            let moving = p.d.length_squared() > 1e-6;
+            let moving = p.now.along().length_squared() > 1e-6;
             if carrier == -1 || p.airborne || p.flags & PF_SEATED != 0 {
                 let p = self.players.get_mut(&pid).unwrap();
-                p.brace_now = DVec3::ZERO;
+                p.now.brace = DVec3::ZERO;
                 p.u_model = DVec3::ZERO;
                 p.u_hist.clear();
                 continue;
@@ -31,7 +31,7 @@ impl Vertex {
             let free = p.u_model * f + a;
             let lag = p.lag.max(1);
             let rel: DVec3 = p.u_hist.iter().rev().take(lag.saturating_sub(1)).copied().sum();
-            let foot = p.pos + p.ahead(true) + rel + p.d;
+            let foot = p.foot() + rel;
             let Some(b) = world.bodies.get(&carrier) else { continue };
             let solid = self.solid_of(world, b);
             let ok = match (0..=GAP_STEPS).map(|k| chest(GAP - GAP_STEP * k as f64)).find(|c| !solid.overlaps(*c, foot)) {
@@ -46,7 +46,7 @@ impl Vertex {
                 parallaxmc_engine::diag::line(format!("BRACE2 {} p={} foot=({:.3},{:.3},{:.3}) a=({:.3},{:.3}) free=({:.3},{:.3}) ok=({:.3},{:.3}) push=({:.3},{:.3})", world.tick, pid, foot.x, foot.y, foot.z, a.x, a.z, free.x, free.z, ok.x, ok.z, push.x, push.z));
             }
             let p = self.players.get_mut(&pid).unwrap();
-            p.brace_now = push;
+            p.now.brace = push;
             p.u_model = ok;
             p.u_hist.push_back(ok);
             while p.u_hist.len() > 32 {

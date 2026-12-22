@@ -4,10 +4,7 @@ impl Vertex {
     pub(crate) fn emit_carry(&mut self, world: &mut World) {
         let mut carried: Vec<(i32, DVec3, i32, bool)> = Vec::new();
         for p in self.players.values_mut() {
-            p.d = DVec3::ZERO;
-            p.carry_now = None;
-            p.push_now = None;
-            p.lift_now = None;
+            p.now = crate::motion::Motion::default();
         }
         for (pid, p) in self.players.iter() {
             if p.carrier == -1 {
@@ -40,8 +37,7 @@ impl Vertex {
         }
         for (pid, d, body, airborne) in carried {
             if let Some(p) = self.players.get_mut(&pid) {
-                p.d = d;
-                p.carry_now = Some(crate::lego::ride::Carried { body, d, airborne });
+                p.now.carry = Some(crate::lego::ride::Carried { body, d, airborne });
                 p.trail.push_back(d);
                 while p.trail.len() > 32 {
                     p.trail.pop_front();
@@ -131,71 +127,6 @@ impl Vertex {
                 }
                 _ => {}
             }
-        }
-    }
-
-    pub(crate) fn emit_ride(&mut self, world: &mut World) {
-        let tick = world.tick;
-        for (pid, p) in self.players.iter_mut() {
-            let holding = p.arrive > 0 && p.lego.values().any(|l| l.used + 2 >= tick);
-            p.arrive = p.arrive.saturating_sub(1);
-            if p.flags & PF_SEATED != 0 {
-                p.ride = crate::lego::ride::Ride::default();
-                continue;
-            }
-            if p.carry_now.is_none() {
-                p.trail.clear();
-            }
-            let seen = crate::lego::ride::Seen { y: p.pos.y, on_ground: p.on_ground, vy: p.vel.y, fresh: p.stale == 0 };
-            p.ride.calm(p.clear);
-            p.ride.jumping(p.keys & KEY_JUMP != 0);
-            let carry = p.carry_now.map(|mut c| {
-                c.d += p.hold_v;
-                c
-            });
-            let mut o = p.ride.step(seen, carry, p.push_now, p.lift_now, p.lag);
-            if p.carry_now.is_some() {
-                o.push += p.brace_now;
-            }
-            o.push += p.steep_now;
-            if p.ramp > 0.0 && p.carry_now.is_some() {
-                let pace = DVec3::new(p.vel_s.x, 0.0, p.vel_s.z).length();
-                o.gravity = o.gravity.max(((pace * p.ramp * RAMP_GRAVITY / GRAVITY_STEP).ceil() * GRAVITY_STEP).min(MAX_RAMP_GRAVITY));
-            }
-            if let Some(at) = p.keeper.setback.take() {
-                p.ride = crate::lego::ride::Ride::default();
-                let s = world.out.begin(OUT_SETBACK);
-                world.out.i32(*pid);
-                world.out.f64(at.x);
-                world.out.f64(at.y);
-                world.out.f64(at.z);
-                world.out.end(s);
-                continue;
-            }
-            if parallaxmc_engine::diag::on() {
-                let sup = p.lift_now.map_or("-".to_string(), |u| format!("top={:.3} rise={:?} under={:?}", u.top, u.rise, u.under));
-                let car = p.carry_now.map_or("-".to_string(), |c| format!("{:?}", c));
-                let pu = p.push_now.map_or("-".to_string(), |(v, c)| format!("({:.3},{:.3},{:.3})c{}", v.x, v.y, v.z, c as u8));
-                parallaxmc_engine::diag::line(format!("P {} p={} pos=({:.4},{:.4},{:.4}) vel=({:.4},{:.4},{:.4}) g={} air={} car={} d=({:.4},{:.4},{:.4}) lag={} fl={} push={} sup={} carry={} attend={} out=[shift=({:.3},{:.3},{:.3}) push=({:.3},{:.3},{:.3}) grav={:.3} glisse={} calme={} libre={} derive={:.3}]", world.tick, pid, p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.on_ground as u8, p.airborne as u8, p.carrier, p.d.x, p.d.y, p.d.z, p.lag, p.flags, pu, sup, car, p.keeper.waiting.is_some() as u8, o.shift.x, o.shift.y, o.shift.z, o.push.x, o.push.y, o.push.z, o.gravity, o.slide as u8, p.calm_ticks, p.clear as u8, p.drift));
-            }
-            if holding {
-                o.gravity = 0.0;
-            }
-            p.ride.confirm(&o);
-            if o.idle() && !holding {
-                continue;
-            }
-            let s = world.out.begin(OUT_RIDE);
-            world.out.i32(*pid);
-            world.out.f64(o.shift.x);
-            world.out.f64(o.shift.y);
-            world.out.f64(o.shift.z);
-            world.out.f64(o.push.x);
-            world.out.f64(o.push.y);
-            world.out.f64(o.push.z);
-            world.out.f64(o.gravity);
-            world.out.u8(o.slide as u8);
-            world.out.end(s);
         }
     }
 }

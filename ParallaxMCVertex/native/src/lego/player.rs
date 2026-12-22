@@ -10,15 +10,12 @@ const QUANT: f64 = 4096.0;
 const KEEP_TOP: f64 = 0.003;
 
 const UNDER: f64 = 0.1;
-const MOVE: f64 = 0.15;
-const CARRY: f64 = 0.002;
 
 pub type Key = (i32, IVec3);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Support {
     pub top: f64,
-    pub rise: Option<f64>,
     pub under: Option<f64>,
 }
 pub type Placed = (DVec3, f32);
@@ -118,12 +115,11 @@ pub struct Slots {
     want: Vec<Option<Placed>>,
     shown: Vec<Option<(Key, Placed)>>,
     pub stats: [u32; 6],
-    earlier: parallaxmc_engine::fast::FastMap<Key, Placed>,
 }
 
 impl Slots {
     pub fn new(n: usize) -> Slots {
-        Slots { lag: true, foot: None, ground: f64::MIN, keys: vec![None; n], ranks: vec![0.0; n], leaving: vec![false; n], sent: vec![None; n], want: vec![None; n], shown: vec![None; n], stats: [0; 6], earlier: parallaxmc_engine::fast::FastMap::default() }
+        Slots { lag: true, foot: None, ground: f64::MIN, keys: vec![None; n], ranks: vec![0.0; n], leaving: vec![false; n], sent: vec![None; n], want: vec![None; n], shown: vec![None; n], stats: [0; 6] }
     }
 
     pub fn len(&self) -> usize {
@@ -150,22 +146,8 @@ impl Slots {
     pub fn support(&self, body: i32, foot: DVec3, below: f64) -> Option<Support> {
         let seen = || self.shown.iter().flatten().map(|(k, b)| (k.0, b));
         let top = surface(seen(), body, foot, below, SIDE)?;
-        let mut rise: Option<f64> = None;
-        let held = surface(self.earlier.iter().map(|(k, b)| (k.0, b)), body, foot, below + MOVE, SIDE);
-        for (k, now) in self.shown.iter().flatten() {
-            let Some(was) = self.earlier.get(k) else { continue };
-            if !held.is_some_and(|h| (was.0.y + was.1 as f64 - h).abs() < CARRY) {
-                continue;
-            }
-            if surface(std::iter::once((k.0, now)), body, foot, below, SIDE).is_some_and(|t| (t - top).abs() < CARRY) {
-                let r = (now.0.y + now.1 as f64) - (was.0.y + was.1 as f64);
-                if r.abs() <= MOVE {
-                    rise = Some(rise.map_or(r, |x| x.max(r)));
-                }
-            }
-        }
         let under = surface(seen(), body, foot, below, SIDE - UNDER);
-        Some(Support { top, rise, under })
+        Some(Support { top, under })
     }
 
     pub fn resend(&mut self) {
@@ -310,8 +292,6 @@ impl Slots {
     }
 
     fn flush(&mut self, changes: &mut Vec<(usize, Option<Placed>)>) {
-        self.earlier.clear();
-        self.earlier.extend(self.shown.iter().flatten().copied());
         for s in 0..self.keys.len() {
             let changed = match (self.sent[s], self.want[s]) {
                 (None, None) => false,

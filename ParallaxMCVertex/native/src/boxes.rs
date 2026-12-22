@@ -1,6 +1,10 @@
 use crate::lego::wall::JUMP;
 use crate::prelude::*;
 
+const FALL_FAST: f64 = -0.2;
+const FALL_SPARE: usize = 4;
+const PAD_FALL: f64 = -0.25;
+
 impl Vertex {
     pub(crate) fn emit_boxes(&mut self, world: &mut World) {
         let t_boxes = std::time::Instant::now();
@@ -15,11 +19,11 @@ impl Vertex {
             changes.clear();
             let p = &self.players[&pid];
             let flags = p.flags;
-            let foot = p.pos + p.ahead(true) + p.d + p.pushed();
-            let (carrier, airborne, pvel, d) = (p.carrier, p.airborne, p.vel_s, p.d);
+            let foot = p.foot();
+            let (carrier, airborne, pvel, d) = (p.carrier, p.airborne, p.vel_s, p.now.along());
             let height = p.height();
             let ack = p.box_ack;
-            let ground = if p.on_ground && p.steep_now == DVec3::ZERO { foot.y } else { (p.ground + p.d.y).clamp(foot.y - JUMP, foot.y) };
+            let ground = if p.on_ground && p.now.steep == DVec3::ZERO { foot.y } else { (p.ground + p.now.along().y).clamp(foot.y - JUMP, foot.y) };
             self.players.get_mut(&pid).unwrap().ground = ground;
             let p = &self.players[&pid];
             if flags & PF_SEATED != 0 {
@@ -105,7 +109,7 @@ impl Vertex {
             }
             let p = self.players.get_mut(&pid).unwrap();
             p.box_cache = if quiet { Some((foot, flags)) } else { None };
-            p.ramp = ramp;
+            p.now.ramp = ramp;
             p.boxes.resize(k);
             p.boxes.lag = self.cfg.box_lag;
             p.boxes.foot = Some(foot);
@@ -119,7 +123,7 @@ impl Vertex {
                 parallaxmc_engine::diag::line(format!("BOX {} p={} cands={} slots={} kept={} changes={} worst_rank={:.3} foot=({:.3},{:.3},{:.3}) fall={:.2} rise={:.2} new={} gone={} rekey={} moved={} same={} lattice={} lag={}", tick, pid, total, k, cands.len(), changes.len(), worst, foot.x, foot.y, foot.z, fall, rise, st[0], st[1], st[2], st[3], st[4], st[5], p.boxes.lag as u8));
                 parallaxmc_engine::diag::line(format!("NEAR {} p={} {}", tick, pid, near));
             }
-            p.lift_now = if carrier != -1 { p.boxes.support(carrier, foot, fall + crate::lego::ride::NEAR) } else { None };
+            p.now.support = if carrier != -1 { p.boxes.support(carrier, foot, fall + crate::lego::ride::NEAR) } else { None };
             self.write_boxes(world, pid, &changes, ack);
         }
         self.boxes_us = t_boxes.elapsed().as_micros() as u32;
