@@ -389,6 +389,7 @@ public final class Renderer {
                 early.add(Net.data(id, Net.blockDisplay(main.states[i], tr, main.rot(i, q0), main.unitScale[k], it0, e.viewRange)));
             }
             early.add(Net.passengers(s.rootId, main.displayIds));
+            motion.shownAt(main, s);
         }
         List<Long> keepPos = new ArrayList<>();
         List<BlockState> keepSt = new ArrayList<>();

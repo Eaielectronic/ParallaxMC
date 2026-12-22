@@ -54,6 +54,8 @@ public final class Seats {
         public Walker w;
         public boolean manual;
         public int calm;
+        public int landing;
+        public boolean quit;
         public double heading = Double.NaN;
         public int slow;
         public float yawBias;
@@ -66,7 +68,6 @@ public final class Seats {
         public boolean jumpHeld;
         public boolean fly;
         public boolean jumpLatch;
-        public boolean ashore;
         public long block = Long.MIN_VALUE;
 
         public Seat(Structure s, Player p, int entityId, float[] seat, float[] exit, boolean pilot) {
@@ -304,7 +305,7 @@ public final class Seats {
             t.s.world.cmd().body(Cmd.BODY_FORCE, t.s.id).f32(0).f32(0).f32(0).f32(0).f32(0).f32(0);
         }
         hide(t);
-        if (v != null) {
+        if (v != null && t.landing == 0) {
             DiagLog.line("RB tick=%d p=%s raison=siege-sortie", Bukkit.getCurrentTick(), p.getName());
             v.resetBoxes = true;
         }

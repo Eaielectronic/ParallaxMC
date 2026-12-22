@@ -131,7 +131,7 @@ public final class VertexCommands {
             return true;
         }
         if (mod.seats.walking(p.getUniqueId())) {
-            deck.leave(p, mod.seats.of(p));
+            mod.seats.of(p).quit = true;
             sender.sendMessage(Lang.t("vertex.vertexcommands.mode_pont_desactive"));
             return true;
         }

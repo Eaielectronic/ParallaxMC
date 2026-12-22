@@ -249,6 +249,10 @@ public final class VertexModule implements VertexHooks {
         if (seats.seated(p.getUniqueId()) || bunks.sleeping(p.getUniqueId())) {
             flags |= 9;
         }
+        Seats.Seat seat = seats.of(p);
+        if (seat != null && seat.landing > 0) {
+            flags |= 128;
+        }
         return flags;
     }
 

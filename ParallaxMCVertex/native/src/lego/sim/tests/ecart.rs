@@ -92,3 +92,73 @@ fn trace_piece() {
         }
     }
 }
+
+#[test]
+fn enfonce_dans_un_mur_ressort_une_fois_pour_toutes() {
+    let mut bad = Vec::new();
+    for yaw in [0.0f32, -0.41, 20.0] {
+        for latency in [0, 1, 3] {
+            for deep in [0.21, 0.23, 0.28] {
+                let mut setup = Setup::new(piece(), Quat::from_rotation_y(yaw.to_radians()));
+                setup.link = Link::direct(latency);
+                let mut sim = Sim::new(setup);
+                let still: Driver = Box::new(|_, _| (Input::default(), 0.0));
+                let go: Driver = Box::new(|_, s: &Sim| (Input { forward: 1.0, ..Default::default() }, s.yaw_for([1.0, 0.0])));
+                sim.run(60, &still);
+                let y = sim.local().y;
+                sim.client.pos = sim.world(rapier3d::glamx::DVec3::new(7.7 + deep, y, 4.5));
+                sim.run(40, &go);
+                let back = sim.setbacks();
+                sim.run(10, &still);
+                let (pen, l) = (sim.penetration(), sim.local());
+                if back > 3 || pen > 0.05 || l.x > 7.75 || (l.y - y).abs() > 0.05 {
+                    bad.push((yaw, latency, deep, back, pen, l));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "reste dans le mur : {bad:?}");
+}
+
+fn descend_du_pont(yaw: f32, latency: usize, landing: u32) -> (u32, f64, f64) {
+    let mut setup = Setup::new(piece(), Quat::from_rotation_y(yaw.to_radians()));
+    setup.link = Link::direct(latency);
+    let mut sim = Sim::new(setup);
+    let still: Driver = Box::new(|_, _| (Input::default(), 0.0));
+    let go: Driver = Box::new(|_, s: &Sim| (Input { forward: 1.0, ..Default::default() }, s.yaw_for([1.0, 0.0])));
+    sim.run(60, &still);
+    let y = sim.local().y;
+    let at = sim.world(rapier3d::glamx::DVec3::new(7.3, y, 4.5));
+    for k in 0..12 + latency as u32 {
+        sim.flags = match k {
+            0..12 if k + landing >= 12 => crate::PF_NO_CARRY | crate::PF_SEATED | crate::PF_LANDING,
+            0..12 => crate::PF_NO_CARRY | crate::PF_SEATED,
+            12 if landing == 0 => crate::PF_RESET,
+            _ => 0,
+        };
+        sim.run(1, &still);
+        sim.client.pos = at;
+        sim.client.vel = rapier3d::glamx::DVec3::ZERO;
+    }
+    if latency == 0 && landing == 0 {
+        sim.flags = crate::PF_RESET;
+    }
+    sim.run(60, &go);
+    (sim.setbacks(), sim.penetration(), sim.local().x)
+}
+
+#[test]
+fn quitter_le_mode_pont_contre_un_mur() {
+    let mut bad = Vec::new();
+    for yaw in [0.0f32, -0.41, 20.0] {
+        for latency in [0, 1, 2, 3] {
+            for (landing, most) in [(3, 0), (0, 1)] {
+                let (back, pen, x) = descend_du_pont(yaw, latency, landing);
+                if back > most || pen > 0.05 || x > 7.75 {
+                    bad.push((yaw, latency, landing, back, pen, x));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "coincé dans le mur : {bad:?}");
+}

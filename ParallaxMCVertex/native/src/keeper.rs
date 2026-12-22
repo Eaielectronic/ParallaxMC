@@ -9,6 +9,8 @@ const SIDE_MOVING: f64 = 0.1;
 const LOW_MOVING: f64 = 0.4;
 const SKIN: f64 = 1e-3;
 const OUT: f64 = 2.5;
+const NUDGE: f64 = 1.0;
+const SOLE: f64 = 0.02;
 
 #[derive(Clone, Debug, Default)]
 pub struct Keeper {
@@ -28,10 +30,19 @@ fn free_path(near: &[Solid], body: Pill, from: DVec3, to: DVec3) -> bool {
     contact::first(near, body, from, up).is_none() && contact::first(near, body, from + up, flat).is_none() && contact::first(near, body, from + up + flat, down).is_none()
 }
 
-fn nearest_clear(near: &[Solid], body: Pill, foot: DVec3, terrain: &impl Fn(DVec3) -> bool) -> Option<DVec3> {
+fn stand(near: &[Solid], height: f64, foot: DVec3) -> Option<DVec3> {
+    contact::clear_along(near, Pill::player(height, -SKIN, -SKIN), foot, DVec3::Y, 2.0 * SOLE)
+}
+
+fn clear_side(near: &[Solid], height: f64, foot: DVec3, dir: DVec3, reach: f64) -> Option<DVec3> {
+    let low = if dir == DVec3::Y { -SKIN } else { SOLE };
+    contact::clear_along(near, Pill::player(height, -SKIN, low), foot, dir, reach).and_then(|p| stand(near, height, p))
+}
+
+fn nearest_clear(near: &[Solid], height: f64, foot: DVec3, reach: f64, terrain: &impl Fn(DVec3) -> bool) -> Option<DVec3> {
     [DVec3::Y, DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z]
         .into_iter()
-        .filter_map(|dir| contact::clear_along(near, body, foot, dir, OUT))
+        .filter_map(|dir| clear_side(near, height, foot, dir, reach))
         .filter(|p| !terrain(*p))
         .min_by(|a, b| a.distance(foot).total_cmp(&b.distance(foot)))
 }
@@ -65,6 +76,9 @@ impl Vertex {
                     parallaxmc_engine::diag::line(format!("REMIS {} p={} de=({:.3},{:.3},{:.3}) vers=({:.3},{:.3},{:.3}) structure={} lag={}", world.tick, pid, p.pos.x, p.pos.y, p.pos.z, at.x, at.y, at.z, body, p.lag));
                 }
             }
+            if let Some(at) = setback {
+                p.set_down(at);
+            }
             p.keeper.setback = setback;
             p.keeper.spots = spots;
         }
@@ -85,22 +99,19 @@ impl Vertex {
             return (spots_at(pos), None);
         }
         let terrain = |f: DVec3| self.in_ground(world, f, height);
-        let full = Pill::player(height, -SKIN, -SKIN);
         let own = ids.iter().position(|id| *id == p.carrier);
         let start = crossed.or(own).and_then(|k| starts[k]).or_else(|| starts.iter().flatten().next().copied());
         let target = match start {
             Some(from) if !contact::overlaps(&near, core, from) => {
                 let (end, walls) = contact::slide(&near, core, from, pos - from);
-                if !contact::overlaps(&near, full, end) {
-                    Some(end)
-                } else {
-                    walls.into_iter().filter_map(|n| contact::clear_along(&near, full, end, n, 1.0)).min_by(|a, b| a.distance(end).total_cmp(&b.distance(end))).or(Some(from))
-                }
-                .filter(|t| !terrain(*t))
-                .or(Some(from))
+                stand(&near, height, end)
+                    .or_else(|| walls.into_iter().filter_map(|n| clear_side(&near, height, end, n, NUDGE)).min_by(|a, b| a.distance(end).total_cmp(&b.distance(end))))
+                    .filter(|t| !terrain(*t))
+                    .or_else(|| nearest_clear(&near, height, from, NUDGE, &terrain))
+                    .or(Some(from))
             }
-            Some(from) => nearest_clear(&near, full, from, &terrain),
-            None => nearest_clear(&near, full, pos, &terrain),
+            Some(from) => nearest_clear(&near, height, from, OUT, &terrain),
+            None => nearest_clear(&near, height, pos, OUT, &terrain),
         };
         match target {
             Some(t) => (spots_at(t), Some(t)),

@@ -111,6 +111,10 @@ final class Motion {
         return l;
     }
 
+    void shownAt(Structure s, Structure from) {
+        coms.put(s, new float[] {from.comX, from.comY, from.comZ});
+    }
+
     private boolean comShifted(Structure s) {
         float[] c = coms.get(s);
         if (c != null && c[0] == s.comX && c[1] == s.comY && c[2] == s.comZ) {

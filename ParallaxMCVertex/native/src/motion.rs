@@ -53,7 +53,6 @@ impl Vertex {
                 o.gravity = o.gravity.max(((pace * p.now.ramp * RAMP_GRAVITY / GRAVITY_STEP).ceil() * GRAVITY_STEP).min(MAX_RAMP_GRAVITY));
             }
             if let Some(at) = p.keeper.setback.take() {
-                p.ride = Ride::default();
                 let s = world.out.begin(OUT_SETBACK);
                 world.out.i32(*pid);
                 world.out.f64(at.x);

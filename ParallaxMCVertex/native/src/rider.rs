@@ -10,6 +10,7 @@ pub const PF_SEATED: u8 = 8;
 pub const PF_ARRIVE: u8 = 16;
 pub const PF_WAIT: u8 = 32;
 pub const PF_GHOST: u8 = 64;
+pub const PF_LANDING: u8 = 128;
 pub const KEY_FORWARD: u8 = 1;
 pub const KEY_BACK: u8 = 2;
 pub const KEY_LEFT: u8 = 4;
@@ -80,6 +81,15 @@ pub(crate) fn yaw_delta_degrees(q: Quat) -> f32 {
 impl Player {
     pub fn height(&self) -> f64 {
         if self.flags & PF_SNEAK != 0 { 1.5 } else { 1.8 }
+    }
+
+    pub fn set_down(&mut self, at: DVec3) {
+        self.pos = at;
+        self.vel = DVec3::ZERO;
+        self.vel_s = DVec3::ZERO;
+        self.push_sent.clear();
+        self.trail.clear();
+        self.ride = crate::lego::ride::Ride::default();
     }
 
     pub fn foot(&self) -> DVec3 {

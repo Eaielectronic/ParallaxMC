@@ -26,7 +26,7 @@ impl Vertex {
             let ground = if p.on_ground && p.now.steep == DVec3::ZERO { foot.y } else { (p.ground + p.now.along().y).clamp(foot.y - JUMP, foot.y) };
             self.players.get_mut(&pid).unwrap().ground = ground;
             let p = &self.players[&pid];
-            if flags & PF_SEATED != 0 {
+            if flags & PF_SEATED != 0 && flags & PF_LANDING == 0 {
                 if parallaxmc_engine::diag::on() {
                     parallaxmc_engine::diag::line(format!("BOXCLEAR {} p={} raison=assis", tick, pid));
                 }

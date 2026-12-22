@@ -51,6 +51,7 @@ public final class Deck {
     private static final float GRAVITY = 0.08f;
     private static final float UPRIGHT = (float) Math.cos(Math.toRadians(45));
     private static final int GROUND_LAG = 3;
+    private static final int LANDING_TICKS = 3;
     private final Engine e;
     private final ShipSpace space;
     private final Walker.Controls controls = new Walker.Controls();
@@ -106,6 +107,7 @@ public final class Deck {
 
     private static final class Motion {
         double px, py, pz;
+        float comX, comY, comZ;
         final Quaternionf q = new Quaternionf();
         int tick = Integer.MIN_VALUE;
         double lin;
@@ -123,7 +125,9 @@ public final class Deck {
         Quaternionf q = s.quat();
         if (m.tick != Integer.MIN_VALUE && now > m.tick) {
             double dt = (now - m.tick) / 20.0;
-            double lin = Math.sqrt((s.px - m.px) * (s.px - m.px) + (s.py - m.py) * (s.py - m.py) + (s.pz - m.pz) * (s.pz - m.pz)) / dt;
+            Vector3f shift = m.q.transform(new Vector3f(s.comX - m.comX, s.comY - m.comY, s.comZ - m.comZ));
+            double dx = s.px - m.px - shift.x, dy = s.py - m.py - shift.y, dz = s.pz - m.pz - shift.z;
+            double lin = Math.sqrt(dx * dx + dy * dy + dz * dz) / dt;
             Quaternionf d = new Quaternionf(m.q).conjugate().mul(q);
             double ang = 2 * Math.acos(Math.min(1.0, Math.abs(d.w))) / dt;
             m.lin = m.lin * 0.6 + lin * 0.4;
@@ -132,6 +136,9 @@ public final class Deck {
         m.px = s.px;
         m.py = s.py;
         m.pz = s.pz;
+        m.comX = s.comX;
+        m.comY = s.comY;
+        m.comZ = s.comZ;
         m.q.set(q);
         m.tick = now;
         return m;
@@ -188,15 +195,8 @@ public final class Deck {
             Seats.Seat t = seats().of(p);
             Mode m = modeOf(p);
             if (t != null) {
-                if (t.w != null && !t.manual && t.s.world == sw) {
-                    if (m == Mode.OFF || t.s.solid) {
-                        leave(p, t);
-                    } else if (m == Mode.AUTO || m == Mode.AUTOMID || m == Mode.MOVE) {
-                        t.calm = calm(t.s, m) && t.w.onGround && !t.w.climbing ? t.calm + 1 : 0;
-                        if (t.calm >= calmTicks) {
-                            leave(p, t);
-                        }
-                    }
+                if (t.w != null && t.s.world == sw) {
+                    land(p, t, m);
                 }
                 continue;
             }
@@ -228,6 +228,16 @@ public final class Deck {
                     DiagLog.line("DECK refus tick=%d p=%s id=%d", sw.tick, p.getName(), s.id);
                 }
             }
+        }
+    }
+
+    private void land(Player p, Seats.Seat t, Mode m) {
+        boolean still = m != Mode.ALWAYS && calm(t.s, m) && t.w.onGround && !t.w.climbing;
+        t.calm = still ? t.calm + 1 : 0;
+        boolean done = t.quit || !t.manual && (m == Mode.OFF || t.s.solid || t.calm >= calmTicks);
+        t.landing = done ? t.landing + 1 : 0;
+        if (t.landing > LANDING_TICKS) {
+            leave(p, t);
         }
     }
 
@@ -314,12 +324,6 @@ public final class Deck {
         t.ey = (float) w.y + 0.001f;
         t.ez = (float) w.z;
         seats().stand(p, false);
-        if (w.onGround && !t.ashore) {
-            Rider r = Rider.peek(e.sessions.get(p));
-            if (r != null) {
-                r.hoverUntil = Bukkit.getCurrentTick() + 12;
-            }
-        }
         DeckSync.launch(p, sv[0] + lv.x, sv[1] + Math.max(lv.y, 0), sv[2] + lv.z);
         p.setFallDistance((float) w.fall);
         if (t.fly) {
@@ -394,7 +398,6 @@ public final class Deck {
         hull.world = true;
         boolean onWorld = offHull && hull.collide(1, box, -0.05) > -0.05 + 1e-9;
         if (noHull || onWorld) {
-            t.ashore = onWorld;
             DiagLog.line("DECK why tick=%d p=%s %s local=(%.3f,%.3f,%.3f) v=(%.3f,%.3f,%.3f) g=%b", s.world.tick, p.getName(), noHull ? "vide-dessous" : "sol-du-monde", w.x, w.y, w.z, w.vx, w.vy, w.vz, w.onGround);
             return true;
         }

@@ -338,6 +338,8 @@ impl Layer for Vertex {
         self.emit_steep(world);
         world.lap("emit_calm");
         self.emit_calm(world);
+        world.lap("keep_players");
+        self.keep_players(world);
         world.lap("emit_boxes");
         self.emit_boxes(world);
     }
@@ -355,8 +357,6 @@ impl Layer for Vertex {
     }
 
     fn settle(&mut self, world: &mut World) {
-        world.lap("keep_players");
-        self.keep_players(world);
         world.lap("emit_ride");
         self.emit_ride(world);
     }
