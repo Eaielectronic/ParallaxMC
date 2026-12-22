@@ -169,7 +169,7 @@ public class EnginePlugin extends Host implements Listener {
             gl.recover();
             engine.glow = gl;
             engine.support = new Support(this);
-            MobPaths.install(engine.support.footprint::occupied);
+            MobPaths.install(engine.support.footprint);
             try {
                 Yard y = new Yard(this);
                 y.start();
