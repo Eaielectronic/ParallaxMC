@@ -162,3 +162,51 @@ fn quitter_le_mode_pont_contre_un_mur() {
     }
     assert!(bad.is_empty(), "coincé dans le mur : {bad:?}");
 }
+
+fn fenetre_basse(deep: bool) -> Scene {
+    let mut s = Scene { name: "fenêtre basse", spawn: [3.5, if deep { 0.0 } else { 1.0 }, 0.4], walk: [0.0, 1.0], steps: 40, ..Default::default() };
+    s.fill([0, 0, -3], [6, 0, 6], 0);
+    s.fill([0, 3, 0], [6, 5, 0], 0);
+    s.fill([0, 1, 0], [2, 2, 0], 0);
+    s.fill([4, 1, 0], [6, 2, 0], 0);
+    for z in 1..=6 {
+        for x in 0..=6 {
+            s.shape(x, 1, z, 30, &[[0, 0, 0, 16, 7, 16]]);
+        }
+    }
+    if deep {
+        s.cut(3, 0, 0);
+        s.fill([0, -1, -3], [6, -1, 6], 0);
+    }
+    s
+}
+
+#[test]
+fn marche_sous_un_linteau_trop_bas() {
+    let mut bad = Vec::new();
+    for deep in [false, true] {
+        for yaw in [0.0f32, -0.45, 3.0, 20.0, 90.0] {
+            for latency in [0, 1, 3] {
+                for sprint in [false, true] {
+                    let mut setup = Setup::new(fenetre_basse(deep), Quat::from_rotation_y(yaw.to_radians()));
+                    setup.link = Link::direct(latency);
+                    let mut sim = Sim::new(setup);
+                    let still: Driver = Box::new(|_, _| (Input::default(), 0.0));
+                    let go: Driver = Box::new(move |t, s: &Sim| (Input { forward: 1.0, sprint, jump: deep && t % 14 == 0, ..Default::default() }, s.yaw_for([0.0, 1.0])));
+                    sim.run(25, &still);
+                    let mut far = f64::MIN;
+                    for _ in 0..90 {
+                        sim.run(1, &go);
+                        far = far.max(sim.local().z);
+                    }
+                    let corner = deep && yaw == 20.0 && latency > 0 || deep && yaw == 3.0 && latency == 3;
+                    let (back, reach) = if corner { (6, 1.0) } else { (0, 0.76) };
+                    if sim.setbacks() > back || far > reach {
+                        bad.push((deep, yaw, latency, sprint, sim.setbacks(), far));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "monté sous le linteau : {} {bad:?}", bad.len());
+}

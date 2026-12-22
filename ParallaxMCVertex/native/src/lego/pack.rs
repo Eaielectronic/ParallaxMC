@@ -6,6 +6,7 @@ use super::shape::Table;
 use super::shell::Shell;
 use super::probe::Probe;
 use super::ramp::{Ramp, slope};
+use crate::contact::{self, Pill, Solid};
 
 pub const LATTICE: u8 = 0;
 pub const ROUGH: u8 = 1;
@@ -32,6 +33,8 @@ impl Cube {
 
 }
 
+const UP: f64 = 0.75;
+const HEAD_SKIN: f64 = 0.02;
 const DROP: f64 = 0.1;
 const SOON: f64 = 0.05;
 
@@ -70,7 +73,7 @@ impl View {
             height,
             path: DVec3::new(path.x, 0.0, path.z),
             down: (1.25 + fall).min(9.0),
-            up: 0.75,
+            up: UP,
             radius: 2.25,
             fine: 1.0,
             floors: 1.9,
@@ -165,6 +168,17 @@ struct Node {
 const IN_RADIUS: u8 = 1;
 const IN_FLOORS: u8 = 2;
 pub(super) const IN_FINE: u8 = 4;
+
+fn climb(view: &View) -> f64 {
+    super::player::STEP + (view.up - UP).max(0.0)
+}
+
+fn headroom(shell: &Shell, table: &Table, frame: &Frame, view: &View) -> f64 {
+    let solid = Solid { shell, table, frame: *frame };
+    let body = Pill::player(view.height, HEAD_SKIN, HEAD_SKIN);
+    let rise = DVec3::Y * climb(view);
+    contact::first(&[solid], body, view.foot, rise).map_or(f64::MAX, |h| view.foot.y + h.enter * rise.y + view.height - HEAD_SKIN)
+}
 
 pub(super) fn top_of(lat: &mut Lattice, probe: &Probe, x: usize, mx: f64, y0: f64, mz: f64) -> Option<(f64, bool)> {
     let cached = lat.tops[x];
@@ -321,6 +335,7 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
             }
         }
     }
+    let brow = headroom(shell, table, frame, view);
     let even = |v: i32| v.rem_euclid(2) == 0;
     let i0 = if even(lat.lo.x) { 0 } else { 1 };
     let k0 = if even(lat.lo.z) { 0 } else { 1 };
@@ -372,6 +387,13 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
             st.wide += 1;
         }
     }
+    let edges: Vec<DVec3> = (0..cols)
+        .map(|g| {
+            let top = sc.tops[g].filter(|t| !sc.done[g] && t.refined && !t.steep && sc.reach[g] & IN_FINE != 0)?;
+            super::wall::inset(lat, &probe, foot, g as i32 % n.x, top.j, g as i32 / n.x)
+        })
+        .map(|s| s.map_or(DVec3::ZERO, |s| s.shift))
+        .collect();
     for k in 0..n.z {
         for i in 0..n.x {
             let g = col(i, k);
@@ -379,12 +401,13 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
                 continue;
             }
             let Some(top) = sc.tops[g] else { continue };
+            let shift = edges[g];
             let m = lat.cell_min(lat.lo + IVec3::new(i, top.j, k));
             if !top.steep && footprint(DVec3::new(m.x, 0.0, m.z), cs) {
                 st.under = st.under.max(top.t);
             }
-            if sc.reach[g] & IN_FINE != 0 && !top.steep && !footprint(DVec3::new(m.x, 0.0, m.z), cs) && top.t > foot.y + 0.01 && top.t < foot.y + super::player::STEP {
-                let mut room = f64::MAX;
+            if sc.reach[g] & IN_FINE != 0 && !top.steep && !footprint(m + shift, cs) && top.t > foot.y + 0.01 && top.t < foot.y + climb(view) {
+                let mut room = brow - top.t;
                 for j in top.j + 1..n.y {
                     let y0 = y_org + j as f64 * cs;
                     if y0 >= top.t + view.height {
@@ -393,14 +416,14 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
                     let x = j as usize * nxz + g;
                     if lat.occ[x] & SOLID != 0 {
                         let b = lat.bottoms[x];
-                        room = if b.is_finite() { y0 + b as f64 } else { y0 } - top.t;
+                        room = room.min(if b.is_finite() { y0 + b as f64 } else { y0 } - top.t);
                         break;
                     }
                 }
                 if room < view.height - 0.01 {
                     let layers = ((room / cs).ceil() as i32).clamp(1, BLOCK_LAYERS);
                     for l in 0..layers {
-                        out.push(Cube { min: DVec3::new(m.x, top.t + l as f64 * cs, m.z), size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 5, 20 + l, lat.lo.z + k), kind: FLOOR });
+                        out.push(Cube { min: DVec3::new(m.x, top.t + l as f64 * cs, m.z) + shift, size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 5, 20 + l, lat.lo.z + k), kind: FLOOR });
                     }
                 }
             }
@@ -408,7 +431,7 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
                 continue;
             }
             lat.occ[top.j as usize * nxz + g] |= RESERVED;
-            out.push(Cube { min: DVec3::new(m.x, top.t - cs, m.z), size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 5, 0, lat.lo.z + k), kind: FLOOR });
+            out.push(Cube { min: DVec3::new(m.x, top.t - cs, m.z) + shift, size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 5, 0, lat.lo.z + k), kind: FLOOR });
             st.floors += 1;
         }
     }

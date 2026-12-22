@@ -58,6 +58,11 @@ impl Vertex {
                 world.out.f64(at.x);
                 world.out.f64(at.y);
                 world.out.f64(at.z);
+                let (body, spot) = p.keeper.waiting.unwrap_or((-1, at));
+                world.out.i32(body);
+                world.out.f64(spot.x);
+                world.out.f64(spot.y);
+                world.out.f64(spot.z);
                 world.out.end(s);
                 continue;
             }

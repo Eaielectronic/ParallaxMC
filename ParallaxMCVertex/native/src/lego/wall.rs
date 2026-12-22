@@ -120,6 +120,41 @@ fn front(lat: &Lattice, probe: &Probe, side: &Side, column: usize, row: i32) -> 
         .max_by(|a, b| (a * side.sign).total_cmp(&(b * side.sign)))
 }
 
+pub(super) struct Inset {
+    pub shift: DVec3,
+    sx: f64,
+    sz: f64,
+}
+
+pub(super) fn inset(lat: &Lattice, probe: &Probe, foot: DVec3, i: i32, j: i32, k: i32) -> Option<Inset> {
+    let (n, cs) = (lat.n, lat.cs);
+    let nx = n.x as usize;
+    let nxz = (n.x * n.z) as usize;
+    let g = (k * n.x + i) as usize;
+    let x = j as usize * nxz + g;
+    let m0 = lat.cell_min(lat.lo + IVec3::new(i, 0, k));
+    let dx = foot.x - (m0.x + cs * 0.5);
+    let dz = foot.z - (m0.z + cs * 0.5);
+    let air = |y: usize| lat.occ[y] & SOLID == 0 || (lat.occ[y] & (RESERVED | SOFT) == RESERVED && lat.occ.get(y + nxz).is_some_and(|o| o & SOLID == 0));
+    let sx = if dx > cs * 0.5 && (i + 1) < n.x && air(x + 1) { 1.0 } else if dx < -cs * 0.5 && i > 0 && air(x - 1) { -1.0 } else { 0.0 };
+    let sz = if dz > cs * 0.5 && (k + 1) < n.z && air(x + nx) { 1.0 } else if dz < -cs * 0.5 && k > 0 && air(x - nx) { -1.0 } else { 0.0 };
+    if sx == 0.0 && sz == 0.0 {
+        return None;
+    }
+    let mut shift = DVec3::ZERO;
+    if sx != 0.0 {
+        let face = if sx > 0.0 { m0.x + cs } else { m0.x };
+        let side = Side { axis: 0, sign: sx, face, across: m0.z, beside: (g as i64 + sx as i64) as usize };
+        shift.x = front(lat, probe, &side, g, j).map_or(0.0, |f| f - face);
+    }
+    if sz != 0.0 {
+        let face = if sz > 0.0 { m0.z + cs } else { m0.z };
+        let side = Side { axis: 2, sign: sz, face, across: m0.x + shift.x, beside: (g as i64 + sz as i64 * nx as i64) as usize };
+        shift.z = front(lat, probe, &side, g, j).map_or(0.0, |f| f - face);
+    }
+    (shift.x.abs() >= FLUSH || shift.z.abs() >= FLUSH).then_some(Inset { shift, sx, sz })
+}
+
 pub(super) fn emit(lat: &mut Lattice, probe: &Probe, view: &View, wanted: impl Fn(usize) -> bool, out: &mut Vec<Cube>) {
     let (n, cs, foot) = (lat.n, lat.cs, view.foot);
     let nx = n.x as usize;
@@ -132,8 +167,6 @@ pub(super) fn emit(lat: &mut Lattice, probe: &Probe, view: &View, wanted: impl F
                 continue;
             }
             let m0 = lat.cell_min(lat.lo + IVec3::new(i, 0, k));
-            let dx = foot.x - (m0.x + cs * 0.5);
-            let dz = foot.z - (m0.z + cs * 0.5);
             for j in 0..n.y {
                 let y0 = y_org + j as f64 * cs;
                 let x = j as usize * nxz + g;
@@ -141,26 +174,7 @@ pub(super) fn emit(lat: &mut Lattice, probe: &Probe, view: &View, wanted: impl F
                 if fl & SOLID == 0 || fl & RESERVED != 0 {
                     continue;
                 }
-                let air = |y: usize| lat.occ[y] & SOLID == 0 || (lat.occ[y] & (RESERVED | SOFT) == RESERVED && lat.occ.get(y + nxz).is_some_and(|o| o & SOLID == 0));
-                let sx = if dx > cs * 0.5 && (i + 1) < n.x && air(x + 1) { 1.0 } else if dx < -cs * 0.5 && i > 0 && air(x - 1) { -1.0 } else { 0.0 };
-                let sz = if dz > cs * 0.5 && (k + 1) < n.z && air(x + nx) { 1.0 } else if dz < -cs * 0.5 && k > 0 && air(x - nx) { -1.0 } else { 0.0 };
-                if sx == 0.0 && sz == 0.0 {
-                    continue;
-                }
-                let mut shift = DVec3::ZERO;
-                if sx != 0.0 {
-                    let face = if sx > 0.0 { m0.x + cs } else { m0.x };
-                    let side = Side { axis: 0, sign: sx, face, across: m0.z, beside: (g as i64 + sx as i64) as usize };
-                    shift.x = front(lat, probe, &side, g, j).map_or(0.0, |f| f - face);
-                }
-                if sz != 0.0 {
-                    let face = if sz > 0.0 { m0.z + cs } else { m0.z };
-                    let side = Side { axis: 2, sign: sz, face, across: m0.x + shift.x, beside: (g as i64 + sz as i64 * nx as i64) as usize };
-                    shift.z = front(lat, probe, &side, g, j).map_or(0.0, |f| f - face);
-                }
-                if shift.x.abs() < FLUSH && shift.z.abs() < FLUSH {
-                    continue;
-                }
+                let Some(Inset { shift, sx, sz }) = inset(lat, probe, foot, i, j, k) else { continue };
                 lat.occ[x] |= RESERVED | SOFT;
                 for (back, sign, step, room) in [(shift.x, sx, 1i64, if sx > 0.0 { i > 0 } else { i + 1 < n.x }), (shift.z, sz, nx as i64, if sz > 0.0 { k > 0 } else { k + 1 < n.z })] {
                     if sign == 0.0 || -back * sign <= cs || !room {

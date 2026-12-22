@@ -30,6 +30,7 @@ public final class Feel {
     private static final double REACH = 1.5;
     private static final float UPRIGHT = (float) Math.cos(Math.toRadians(2));
     private static final double TURN = 2.0;
+    private static final double SOLE = 0.05;
 
     private static Set<UUID> inside = new HashSet<>();
     private Set<UUID> next = new HashSet<>();
@@ -84,7 +85,14 @@ public final class Feel {
         if (!w.getBlockAt(x, y, z).getType().isAir()) {
             return false;
         }
-        want.computeIfAbsent(p.getUniqueId(), k -> new Long2ObjectOpenHashMap<>()).put(BlockPos.asLong(x, y, z), CraftBlockData.createData(s.states[i].rotate(r)));
+        Long2ObjectOpenHashMap<BlockData> show = want.computeIfAbsent(p.getUniqueId(), k -> new Long2ObjectOpenHashMap<>());
+        BlockData look = CraftBlockData.createData(s.states[i].rotate(r));
+        show.put(BlockPos.asLong(x, y, z), look);
+        Location feet = p.getLocation();
+        boolean column = feet.getBlockX() == x && feet.getBlockZ() == z;
+        if (column && feet.getBlockY() == y - 1 && feet.getY() >= c[1] - 0.5 - SOLE && w.getBlockAt(x, y - 1, z).getType().isAir()) {
+            show.put(BlockPos.asLong(x, y - 1, z), look);
+        }
         if (p.getBoundingBox().expand(0.05).overlaps(new BoundingBox(x, y, z, x + 1, y + 1, z + 1))) {
             next.add(p.getUniqueId());
         }

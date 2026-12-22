@@ -388,6 +388,7 @@ public final class Seats {
     }
 
     private static final int LERP_STEPS = 3;
+    private static final double[] RECOVER_LIFTS = {0, 0.02, 0.1, 0.25, 0.6};
     private static final int UNSTICK_STEPS = 6;
     private static final double UNSTICK_STEP = 0.05;
     public static final float FAST_LIN = 3.5f;
@@ -438,6 +439,29 @@ public final class Seats {
             w.y = w.y + lift + drop;
             w.onGround = true;
         }
+        board(p, s, w, manual, lift);
+        return true;
+    }
+
+    public boolean embarkAt(Player p, Structure s, double[] spot) {
+        if (!s.hasInfo || byPlayer.containsKey(p.getUniqueId()) || s.solid) {
+            return false;
+        }
+        Walker w = new Walker(spot[0], spot[1], spot[2]);
+        ShipSpace sp = new ShipSpace(engine).bind(s);
+        sp.world = false;
+        for (double up : RECOVER_LIFTS) {
+            if (sp.free(w.box(w.x, w.y + up, w.z))) {
+                w.y += up;
+                w.onGround = false;
+                board(p, s, w, false, up);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void board(Player p, Structure s, Walker w, boolean manual, double lift) {
         if (Double.isNaN(rideDelta)) {
             measure(p);
         }
@@ -456,7 +480,6 @@ public final class Seats {
         if (manual) {
             p.sendActionBar(Component.text(Lang.t("vertex.seats.mode_pont_marche_normalement"), NamedTextColor.AQUA));
         }
-        return true;
     }
 
     public void update(SimWorld sw) {

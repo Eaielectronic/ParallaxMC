@@ -212,9 +212,9 @@ public final class VertexModule implements VertexHooks {
         colliders.pockets(sw, v, p);
         Prof.add("render.player_pockets", q);
         q = Prof.t();
-        double[] back = sw.setbacks.get(p.getEntityId());
-        if (back != null) {
-            Net.setback(Net.handle(p), back[0], back[1], back[2]);
+        SimWorld.Setback back = sw.setbacks.get(p.getEntityId());
+        if (back != null && !deck.recover(sw, p, back)) {
+            Net.setback(Net.handle(p), back.at()[0], back.at()[1], back.at()[2]);
         }
         colliders.carry(sw, v, p, sw.carry.get(p.getEntityId()), sw.rides.get(p.getEntityId()));
         Prof.add("render.carry", q);

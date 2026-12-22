@@ -50,6 +50,7 @@ public final class Deck {
 
     private static final float GRAVITY = 0.08f;
     private static final float UPRIGHT = (float) Math.cos(Math.toRadians(45));
+    private static final double NO_FLOOR = 2.5;
     private static final int GROUND_LAG = 3;
     private static final int LANDING_TICKS = 3;
     private final Engine e;
@@ -249,6 +250,16 @@ public final class Deck {
         return v != null && Bukkit.getCurrentTick() - v.grounded <= GROUND_LAG;
     }
 
+    public boolean recover(SimWorld sw, Player p, SimWorld.Setback back) {
+        Mode m = modeOf(p);
+        Structure s = sw.bodies.get(back.body());
+        if (s == null || m == Mode.OFF || !able(p) || !eligible(s, m) || !seats().embarkAt(p, s, back.spot())) {
+            return false;
+        }
+        boarded++;
+        return true;
+    }
+
     private boolean eligible(Structure s, Mode m) {
         if (!s.hasInfo || s.solid || s.n == 0 || upY(s) < UPRIGHT) {
             return false;
@@ -393,7 +404,9 @@ public final class Deck {
         ShipSpace hull = space.bind(s);
         hull.world = false;
         double[] box = w.box(w.x, w.y, w.z);
-        boolean noHull = !w.onGround && !w.climbing && w.vy < 0 && hull.collide(1, box, -2.5) <= -2.5 + 1e-6;
+        int[] b = s.bounds(0);
+        double depth = Math.max(NO_FLOOR, w.y - b[1] + 1);
+        boolean noHull = !w.onGround && !w.climbing && w.vy < 0 && hull.collide(1, box, -depth) <= -depth + 1e-6;
         boolean offHull = w.onGround && hull.collide(1, box, -0.05) <= -0.05 + 1e-9;
         hull.world = true;
         boolean onWorld = offHull && hull.collide(1, box, -0.05) > -0.05 + 1e-9;
@@ -401,7 +414,6 @@ public final class Deck {
             DiagLog.line("DECK why tick=%d p=%s %s local=(%.3f,%.3f,%.3f) v=(%.3f,%.3f,%.3f) g=%b", s.world.tick, p.getName(), noHull ? "vide-dessous" : "sol-du-monde", w.x, w.y, w.z, w.vx, w.vy, w.vz, w.onGround);
             return true;
         }
-        int[] b = s.bounds(0);
         boolean below = w.y < b[1] - 3;
         boolean outside = !w.onGround && (w.x < b[0] - 1.5 || w.x > b[3] + 2.5 || w.z < b[2] - 1.5 || w.z > b[5] + 2.5) && w.y < b[4] + 1;
         if (below || outside) {
