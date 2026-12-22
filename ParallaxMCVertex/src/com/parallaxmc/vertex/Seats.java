@@ -179,15 +179,15 @@ public final class Seats {
         return s.seatCount();
     }
 
-    private static boolean unstick(ShipSpace sp, Walker w) {
-        if (sp.free(w.box(w.x, w.y, w.z))) {
+    private static boolean unstick(ShipSpace sp, Walker w, double up, boolean hang) {
+        if (sp.free(w.box(w.x, w.y + up, w.z))) {
             return true;
         }
         for (int k = 1; k <= UNSTICK_STEPS; k++) {
             double r = k * UNSTICK_STEP;
             for (int a = 0; a < 8; a++) {
                 double x = w.x + Math.cos(a * Math.PI / 4) * r, z = w.z + Math.sin(a * Math.PI / 4) * r;
-                if (sp.climbable(x, w.y, z) && sp.free(w.box(x, w.y, z))) {
+                if ((!hang || sp.climbable(x, w.y, z)) && sp.free(w.box(x, w.y + up, z))) {
                     w.x = x;
                     w.z = z;
                     return true;
@@ -388,6 +388,7 @@ public final class Seats {
     }
 
     private static final int LERP_STEPS = 3;
+    private static final double[] EMBARK_LIFTS = {0.6, 0.4, 0.25, 0.1, 0.02};
     private static final double[] RECOVER_LIFTS = {0, 0.02, 0.1, 0.25, 0.6};
     private static final int UNSTICK_STEPS = 6;
     private static final double UNSTICK_STEP = 0.05;
@@ -418,13 +419,18 @@ public final class Seats {
         ShipSpace sp = new ShipSpace(engine).bind(s);
         sp.world = false;
         double lift = -1;
-        for (double up : new double[] {0.6, 0.4, 0.25, 0.1, 0.02}) {
+        for (double up : EMBARK_LIFTS) {
             if (sp.free(w.box(w.x, w.y + up, w.z))) {
                 lift = up;
                 break;
             }
         }
-        if (hang && unstick(sp, w)) {
+        for (int k = 0; !hang && lift < 0 && k < EMBARK_LIFTS.length; k++) {
+            if (unstick(sp, w, EMBARK_LIFTS[k], false)) {
+                lift = EMBARK_LIFTS[k];
+            }
+        }
+        if (hang && unstick(sp, w, 0, true)) {
             w.onGround = false;
             w.climbing = true;
         } else {
