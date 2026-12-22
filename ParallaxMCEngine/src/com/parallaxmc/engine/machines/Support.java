@@ -186,34 +186,9 @@ public final class Support {
         int fy = mob ? (int) Math.floor(lp[1] + 0.001) : cy;
         double here = top(s, cells, cx, fy, cz, fx, fz, half);
         double under = top(s, cells, cx, fy - 1, cz, fx, fz, half);
-        double top;
-        boolean blocked = false;
-        boolean jump = false;
-        if (!Double.isNaN(here) && (!mob || here - lp[1] <= STEP || dv.y < 0 && here - lp[1] <= 0.95)) {
-            top = here;
-            if (lp[1] > top + 0.05 || lp[1] < top - 0.95) {
-                return;
-            }
-        } else if (!Double.isNaN(here)) {
-            if (Double.isNaN(under) || lp[1] > under + 0.6 || lp[1] < under - 0.95) {
-                return;
-            }
-            top = under;
-            blocked = true;
-            jump = here - under <= 1.0 + 1e-6 && clear(s, cells, cx, here, cz, h.getBbHeight());
-            s.localGridOfWorld(h.xo, h.yo, h.zo, wp);
-            int px = (int) Math.floor(wp[0]), pz = (int) Math.floor(wp[2]);
-            if (px != cx) {
-                lp[0] = px < cx ? cx - half - 0.001 : cx + 1 + half + 0.001;
-            }
-            if (pz != cz) {
-                lp[2] = pz < cz ? cz - half - 0.001 : cz + 1 + half + 0.001;
-            }
-        } else {
-            if (Double.isNaN(under) || lp[1] > under + 0.05 || lp[1] < under - 0.95) {
-                return;
-            }
-            top = under;
+        double top = Double.isNaN(here) || mob && here - lp[1] > STEP ? under : here;
+        if (Double.isNaN(top) || lp[1] > top + 0.05 || lp[1] < top - 0.95) {
+            return;
         }
         if (e instanceof FallingBlock fb && dv.y <= 0) {
             land(s, fb, cx, (int) Math.round(top), cz);
@@ -225,15 +200,10 @@ public final class Support {
         double vx = (s.lx + spin.x) / 20.0, vy = (s.ly + spin.y) / 20.0, vz = (s.lz + spin.z) / 20.0;
         double rx = (dv.x - vx) * 0.6, rz = (dv.z - vz) * 0.6;
         h.setPos(wp[0], wp[1] + 0.001, wp[2]);
-        if (jump && rx * rx + rz * rz > 1e-5) {
-            h.setDeltaMovement(vx + rx, Math.max(vy, 0) + JUMP, vz + rz);
-            h.setOnGround(false);
-        } else {
-            h.setDeltaMovement(blocked ? vx : vx + rx, Math.max(vy, 0), blocked ? vz : vz + rz);
-            h.setOnGround(true);
-            if (mob) {
-                load(s, h, e.getUniqueId());
-            }
+        h.setDeltaMovement(vx + rx, Math.max(vy, 0), vz + rz);
+        h.setOnGround(true);
+        if (mob) {
+            load(s, h, e.getUniqueId());
         }
         h.needsSync = true;
         carried++;
@@ -266,8 +236,9 @@ public final class Support {
 
     private boolean resolve(Structure s, Long2IntOpenHashMap cells, net.minecraft.world.entity.Entity h, Vec3 dv) {
         double half = h.getBbWidth() / 2, y0 = lp[1] + STEP, y1 = lp[1] + h.getBbHeight() - 0.01;
-        double x = lp[0], z = lp[2];
-        double pushX = 0, pushZ = 0;
+        double x = lp[0], y = lp[1], z = lp[2];
+        double pushX = 0, pushZ = 0, high = Double.NEGATIVE_INFINITY;
+        int stepX = 0, stepZ = 0;
         for (int cx = (int) Math.floor(x - half); cx <= (int) Math.floor(x + half); cx++) {
             for (int cy = (int) Math.floor(lp[1]); cy <= (int) Math.floor(y1); cy++) {
                 for (int cz = (int) Math.floor(z - half); cz <= (int) Math.floor(z + half); cz++) {
@@ -279,6 +250,11 @@ public final class Support {
                         double ax = cx + a.minX, bx = cx + a.maxX, ay = cy + a.minY, by = cy + a.maxY, az = cz + a.minZ, bz = cz + a.maxZ;
                         if (by <= y0 || ay >= y1 || bx <= x - half || ax >= x + half || bz <= z - half || az >= z + half) {
                             continue;
+                        }
+                        if (by > high) {
+                            high = by;
+                            stepX = cx;
+                            stepZ = cz;
                         }
                         double ox = x < (ax + bx) / 2 ? ax - (x + half) : bx - (x - half);
                         double oz = z < (az + bz) / 2 ? az - (z + half) : bz - (z - half);
@@ -304,11 +280,23 @@ public final class Support {
         if (len > 1e-6) {
             double into = (dv.x * nx + dv.z * nz) / len;
             if (into < 0) {
-                h.setDeltaMovement(dv.x - into * nx / len, dv.y, dv.z - into * nz / len);
+                boolean walking = ((dv.x - s.lx / 20.0) * nx + (dv.z - s.lz / 20.0) * nz) / len < -0.003;
+                if (walking && dv.y <= 0.1 && high - y <= 1.0 + 1e-3 && standing(s, cells, x, y, z, Math.min(0.49, half)) && clear(s, cells, stepX, high, stepZ, h.getBbHeight())) {
+                    h.setDeltaMovement(dv.x, Math.max(s.ly / 20.0, 0) + JUMP, dv.z);
+                    h.setOnGround(false);
+                } else {
+                    h.setDeltaMovement(dv.x - into * nx / len, dv.y, dv.z - into * nz / len);
+                }
             }
         }
         h.needsSync = true;
         return true;
+    }
+
+    private static boolean standing(Structure s, Long2IntOpenHashMap cells, double x, double y, double z, double half) {
+        int cx = (int) Math.floor(x), cz = (int) Math.floor(z);
+        double floor = top(s, cells, cx, (int) Math.floor(y - 0.001), cz, x - cx, z - cz, half);
+        return Math.abs(y - floor) <= 0.1;
     }
 
     private static boolean clear(Structure s, Long2IntOpenHashMap cells, int x, double from, int z, double height) {
