@@ -6,15 +6,17 @@ pub mod ffi;
 pub mod layer;
 pub mod proto;
 pub mod terrain;
+pub mod touch;
 pub mod world;
-
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod crush;
 
 pub use layer::{Layer, Plain};
 pub use world::{Engine, World};
+
+#[cfg(test)]
+mod chaos;
+#[cfg(test)]
+mod crush;
 #[cfg(test)]
 mod flotte;
+#[cfg(test)]
+mod tests;

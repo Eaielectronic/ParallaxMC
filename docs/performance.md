@@ -21,7 +21,7 @@ A structure that has been at rest for more than 30 ticks, has no display model p
 A moving display needs its orientation updated on the client. Instead of one packet per tick, the plugin sends orientation updates ahead of time, with a prediction for the next ticks.
 
 - Trajectories. Near players, the plugin sends a small piece of trajectory, up to 16 ticks long, and the client plays it back. A new piece is sent when the current one is about to end, or as soon as it would drift more than 2 cm from the real pose. The steadier the motion, the fewer packets. In steady flight, a house drawn with 872 displays needs about 2,000 display packets per second, where one update per tick took more than 14,000. A packet that arrives late no longer causes a jerk, since the client already knows the rest of the path.
-- Batching. The plugin sends a rotation packet every few ticks, and the client extrapolates in between. The gap is the longest one, up to 8 ticks, that keeps the predicted orientation error within `render.batch-error` (default 0.05). A higher value sends fewer packets, with slightly less exact motion. The prediction tolerance setting in the menu changes it.
+- Batching. The plugin sends a rotation packet every few ticks, and the client extrapolates in between. The gap is the longest one, up to 8 ticks, that keeps the predicted orientation error within `render.batch-error` (default 0.05). A higher value sends fewer packets, with slightly less exact motion. The prediction tolerance setting in the menu changes it. A longer gap is only used once the motion has been steady for 10 ticks, while a shorter one applies at once. A tumbling object used to change its gap all the time, and each change cost one packet per displayed block.
 - Exact motion near players. Batching is turned off for a structure that moves in a straight line while a player is within its radius plus 6 blocks. So nearby players see exact motion.
 
 ## Distance pacing (`render.lod.*`)
@@ -76,10 +76,20 @@ Lots of small objects, for example `/parallax spawn block chest 1000`, cost very
 
 - A terrain section is only sent again to the physics engine when its collision content really changed. Before, every block update near a pile of objects re-sent identical sections, and each one woke up every object around it, so piles kept waking up in waves.
 - When a section does change, only the objects that touch it wake up.
-- Minecarts, entities carried by structures, and blocks cut out of the world by an assembly are looked up through a coarse spatial grid built once per tick, instead of one search per structure.
+- Entities carried by structures are listed and sorted once per tick, and blocks cut out of the world by an assembly are looked up through a coarse spatial grid, instead of one search per structure.
 - The watertight check skips structures that are nowhere near water.
 
 With 1000 resting chests next to a player, the physics step takes about 5 ms and the plugin's share of the main thread about 3.5 ms per tick.
+
+## Many objects moving at once
+
+When hundreds of objects tumble together, almost all of the time goes into finding where they touch. The engine has its own contact search for block shapes. It gives exactly the same contacts as the physics library it replaces, down to the last bit, and an automatic test compares the two. It is faster for three reasons:
+
+- The outside blocks of a shape are listed once, when the shape is created, instead of being searched for at every step.
+- Only the blocks inside the zone shared by the two objects are looked at.
+- The memory used by the search is kept from one step to the next.
+
+With 200 objects of 1 to 216 blocks thrown around in a pit by explosions, the native step went from about 31 ms to about 12 ms per tick.
 
 ## Heaps of objects
 

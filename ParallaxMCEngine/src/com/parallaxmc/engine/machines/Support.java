@@ -9,7 +9,9 @@ import com.parallaxmc.engine.physics.Collision;
 import com.parallaxmc.engine.physics.SimWorld;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,17 +55,35 @@ public final class Support {
     public final Footprint footprint = new Footprint();
     public int carried;
     private final Riders riders;
-    private final Grid<Entity> entities = new Grid<>();
-    private final List<Entity> close = new ArrayList<>();
-    private final List<Entity> found = new ArrayList<>();
+    private final List<Load> loads = new ArrayList<>();
+    private final List<Load> found = new ArrayList<>();
+    private double[] xs = new double[0];
+    private double[] ys = new double[0];
+    private double[] zs = new double[0];
+
+    private static final class Load {
+        final Entity entity;
+        final net.minecraft.world.entity.Entity handle;
+        final net.minecraft.world.entity.Mob walker;
+        final Vec3 at;
+        boolean adopted;
+
+        Load(Entity entity) {
+            this.entity = entity;
+            handle = ((CraftEntity) entity).getHandle();
+            walker = walker(entity) ? (net.minecraft.world.entity.Mob) handle : null;
+            at = handle.position();
+        }
+
+        boolean carriable() {
+            return walker != null || entity instanceof Item || entity instanceof TNTPrimed || entity instanceof FallingBlock || entity instanceof ExperienceOrb
+                || entity instanceof Minecart && !entity.getScoreboardTags().contains(Carts.TAG);
+        }
+    }
 
     public Support(Host plugin) {
         this.plugin = plugin;
         this.riders = new Riders(plugin);
-    }
-
-    private static boolean carriable(Entity e) {
-        return e instanceof Item || e instanceof TNTPrimed || e instanceof FallingBlock || e instanceof ExperienceOrb || walker(e) || e instanceof Minecart m && !m.getScoreboardTags().contains(Carts.TAG);
     }
 
     static boolean walker(Entity e) {
@@ -110,55 +130,74 @@ public final class Support {
                 }
                 if (!indexed) {
                     indexed = true;
-                    entities.clear();
-                    for (Entity e : sw.world.getEntities()) {
-                        if (carriable(e)) {
-                            Location el = e.getLocation();
-                            entities.add(e, el.getX(), el.getY(), el.getZ(), 0);
-                        }
-                    }
+                    survey(sw.world);
                 }
-                if (entities.isEmpty()) {
-                    continue;
+                if (loads.isEmpty()) {
+                    break;
                 }
-                close.clear();
-                entities.near(s.px, s.py, s.pz, s.radius + ADOPT, close::add);
-                if (close.isEmpty()) {
-                    continue;
-                }
-                for (Entity e : close) {
-                    if (walker(e)) {
-                        MobPaths.adopt((net.minecraft.world.entity.Mob) ((CraftEntity) e).getHandle());
-                    }
-                }
-                if (1 - 2 * (s.qx * s.qx + s.qz * s.qz) < 0.7f) {
-                    continue;
-                }
-                double r = s.radius + 2.5;
-                found.clear();
-                for (Entity e : close) {
-                    Vec3 el = ((CraftEntity) e).getHandle().position();
-                    if (Math.abs(el.x - s.px) <= r && Math.abs(el.y - s.py) <= r && Math.abs(el.z - s.pz) <= r) {
-                        found.add(e);
-                    }
-                }
-                if (found.isEmpty()) {
-                    continue;
-                }
-                Long2IntOpenHashMap cells = s.cells();
-                for (Entity e : found) {
-                    if (e.isValid()) {
-                        carry(s, e, cells);
-                    }
-                }
+                board(s);
+            }
+            loads.clear();
+        }
+    }
+
+    private void survey(World world) {
+        loads.clear();
+        for (Entity e : world.getEntities()) {
+            Load l = new Load(e);
+            if (l.carriable()) {
+                loads.add(l);
+            }
+        }
+        loads.sort(Comparator.comparingDouble(l -> l.at.x));
+        int n = loads.size();
+        if (xs.length < n) {
+            xs = new double[n * 2];
+            ys = new double[n * 2];
+            zs = new double[n * 2];
+        }
+        for (int i = 0; i < n; i++) {
+            Vec3 at = loads.get(i).at;
+            xs[i] = at.x;
+            ys[i] = at.y;
+            zs[i] = at.z;
+        }
+    }
+
+    private void board(Structure s) {
+        double wide = s.radius + ADOPT, r = s.radius + 2.5;
+        boolean upright = 1 - 2 * (s.qx * s.qx + s.qz * s.qz) >= 0.7f;
+        int n = loads.size(), first = Arrays.binarySearch(xs, 0, n, s.px - wide);
+        found.clear();
+        for (int i = first < 0 ? -first - 1 : first; i < n && xs[i] <= s.px + wide; i++) {
+            if (Math.abs(ys[i] - s.py) > wide || Math.abs(zs[i] - s.pz) > wide) {
+                continue;
+            }
+            Load l = loads.get(i);
+            if (l.walker != null && !l.adopted) {
+                l.adopted = true;
+                MobPaths.adopt(l.walker);
+            }
+            Vec3 el = l.handle.position();
+            if (upright && Math.abs(el.x - s.px) <= r && Math.abs(el.y - s.py) <= r && Math.abs(el.z - s.pz) <= r) {
+                found.add(l);
+            }
+        }
+        if (found.isEmpty()) {
+            return;
+        }
+        Long2IntOpenHashMap cells = s.cells();
+        for (Load l : found) {
+            if (l.entity.isValid()) {
+                carry(s, l, cells);
             }
         }
     }
 
-    private void carry(Structure s, Entity e, Long2IntOpenHashMap cells) {
-        net.minecraft.world.entity.Entity h = ((CraftEntity) e).getHandle();
-        if (walker(e)) {
-            if (riders.carry(s, (net.minecraft.world.entity.Mob) h, cells)) {
+    private void carry(Structure s, Load l, Long2IntOpenHashMap cells) {
+        net.minecraft.world.entity.Entity h = l.handle;
+        if (l.walker != null) {
+            if (riders.carry(s, l.walker, cells)) {
                 carried++;
             }
             return;
@@ -174,7 +213,7 @@ public final class Support {
             return;
         }
         Vec3 dv = h.getDeltaMovement();
-        if (e instanceof FallingBlock fb && dv.y <= 0) {
+        if (l.entity instanceof FallingBlock fb && dv.y <= 0) {
             land(s, fb, cx, (int) Math.round(top), cz);
             return;
         }

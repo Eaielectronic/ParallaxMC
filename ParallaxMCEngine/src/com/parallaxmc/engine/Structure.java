@@ -149,13 +149,8 @@ public final class Structure {
 
     public int holdSolid;
     public int plot = -1;
-    public float pax;
-    public float plx;
-    public float ply;
-    public float plz;
-    public float pay;
-    public float paz;
     public int batch = 1;
+    public final Pace pace = new Pace();
     public Vector3f spinAxis;
     public Vector3f spinCenter;
     public float spinPhi;

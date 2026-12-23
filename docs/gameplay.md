@@ -241,7 +241,7 @@ Blocks that do something (redstone, plants, fluids, containers, portals) keep wo
 - A nether portal lights on an obsidian frame on a structure, but not in the End. An end portal frame opens with eyes of ender. Both portals, and end gateways, send players, mobs and items to the other dimension, even while the structure moves.
 - A dragon egg teleports off the structure when you click or hit it.
 
-Mobs born on a structure (golems, turtles, bees, spawn eggs) come out into the world at the right place. Walking mobs stay on a moving deck and stop at walls. On the ground, they treat a structure as solid: their pathfinding goes around it, even when it's tilted or moving, and a mob pushed against it slides along its walls instead of passing through. Bees go back to their hive on the structure. Cactus, magma, campfires, fire, lava and wither roses hurt you on a structure, and you can trample farmland and turtle eggs.
+Mobs born on a structure (golems, turtles, bees, spawn eggs) come out into the world at the right place. Walking mobs see the blocks of a structure like real ones. Aboard, they stroll, follow the food you hold, climb one-block steps, and respect doors and fences. They keep their place on a structure that moves or turns. On the ground, their pathfinding goes around a structure, even when it's tilted or moving, and a mob pushed against it slides along its walls instead of passing through. Bees go back to their hive on the structure. Cactus, magma, campfires, fire, lava and wither roses hurt you on a structure, and you can trample farmland and turtle eggs.
 
 ## Display models
 

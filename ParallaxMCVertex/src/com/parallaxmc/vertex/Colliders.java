@@ -279,8 +279,11 @@ public final class Colliders {
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (Structure s : sw.bodies.values()) {
             LongOpenHashSet now = s.pocketWorld;
-            Long2ObjectOpenHashMap<BlockState> had = v.pockets.get(s);
             boolean near = now != null && !now.isEmpty() && Math.abs(s.px - l.getX()) < s.radius + 40 && Math.abs(s.pz - l.getZ()) < s.radius + 40;
+            if (!near && v.pockets.isEmpty()) {
+                continue;
+            }
+            Long2ObjectOpenHashMap<BlockState> had = v.pockets.get(s);
             if (!near) {
                 if (had != null) {
                     restore(sw, v, had.keySet());

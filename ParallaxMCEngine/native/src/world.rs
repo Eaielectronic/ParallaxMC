@@ -93,6 +93,7 @@ pub struct World {
 
 fn lane_world(gravity: f32, iters: usize) -> PhysicsWorld {
     let mut w = PhysicsWorld::new();
+    w.narrow_phase = NarrowPhase::with_query_dispatcher(crate::touch::Touch);
     w.gravity = Vec3::new(0.0, gravity, 0.0);
     w.integration_parameters.num_solver_iterations = iters.max(1);
     w

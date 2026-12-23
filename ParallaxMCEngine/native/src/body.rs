@@ -359,7 +359,7 @@ pub fn bake(voxels: &[(IVec3, u16)], materials: &[Material], kind: u8, flags: u8
         let (ext, center) = extent(&coords);
         (SharedShape::cuboid(ext.x * 0.5 - 0.12, ext.y * 0.5 - 0.12, ext.z * 0.5 - 0.12), Pose::from_translation(center))
     } else {
-        (SharedShape::voxels(Vec3::ONE, &coords), Pose::IDENTITY)
+        (crate::touch::voxels(&coords), Pose::IDENTITY)
     };
     let step = (voxels.len() / 512).max(1);
     let samples: Vec<Vec3> = voxels.iter().step_by(step).map(|v| v.0.as_vec3() + Vec3::splat(0.5)).collect();

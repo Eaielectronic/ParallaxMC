@@ -80,15 +80,10 @@ public final class Renderer {
                 continue;
             }
             float w = (float) Math.sqrt(s.ax * s.ax + s.ay * s.ay + s.az * s.az);
-            float dw = (float) Math.sqrt((s.ax - s.pax) * (s.ax - s.pax) + (s.ay - s.pay) * (s.ay - s.pay) + (s.az - s.paz) * (s.az - s.paz));
+            float dw = s.pace.turned(s);
             float lin = (float) Math.sqrt(s.lx * s.lx + s.ly * s.ly + s.lz * s.lz);
-            float dl = (float) Math.sqrt((s.lx - s.plx) * (s.lx - s.plx) + (s.ly - s.ply) * (s.ly - s.ply) + (s.lz - s.plz) * (s.lz - s.plz));
-            s.pax = s.ax;
-            s.pay = s.ay;
-            s.paz = s.az;
-            s.plx = s.lx;
-            s.ply = s.ly;
-            s.plz = s.lz;
+            float dl = s.pace.pushed(s);
+            s.pace.mark(s);
             int nb = 1;
             float drift = 0.025f * (Math.max(1f, s.radius) * Math.max(0f, dw - 0.002f) + Math.max(0f, dl - 0.003f));
             int bound = drift <= 0f ? 8 : (int) Math.sqrt(e.batchError / drift);
@@ -111,7 +106,7 @@ public final class Renderer {
                 s.tqz = s.qz;
                 s.tqw = s.qw;
             }
-            if (nb != s.batch) {
+            if (s.pace.settle(s.batch, nb)) {
                 s.batch = nb;
                 s.lastRotTick = -1000;
             }
@@ -154,7 +149,7 @@ public final class Renderer {
     }
 
     private boolean settled(Structure s) {
-        return !s.moved && s.state == 2 && s.batch == 1 && !s.wheelMode && s.interp == e.interp && s.pax == s.ax && s.pay == s.ay && s.paz == s.az && s.plx == s.lx && s.ply == s.ly && s.plz == s.lz;
+        return !s.moved && s.state == 2 && s.batch == 1 && !s.wheelMode && s.interp == e.interp && s.pace.same(s);
     }
 
     public void player(SimWorld sw, Session v, Player p) {

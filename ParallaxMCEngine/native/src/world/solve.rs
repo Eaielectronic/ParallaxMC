@@ -357,13 +357,22 @@ impl World {
         Vec3::ZERO
     }
 
+    fn shared_cells(a: &Body, pa: DVec3, qa: Quat, b: &Body, pb: DVec3, qb: Quat) -> (IVec3, IVec3) {
+        let half = b.grid.size.as_vec3() * 0.5;
+        let turn = qa.inverse() * qb;
+        let center = qa.inverse() * (pb - pa).as_vec3() + turn * (b.grid.min.as_vec3() + half - b.proto.com) + a.proto.com;
+        let reach = (turn * Vec3::X).abs() * half.x + (turn * Vec3::Y).abs() * half.y + (turn * Vec3::Z).abs() * half.z + Vec3::splat(0.6);
+        ((center - reach).floor().as_ivec3().max(a.grid.min), (center + reach).ceil().as_ivec3().min(a.grid.min + a.grid.size))
+    }
+
     pub(super) fn deep_overlap(a: &Body, pa: DVec3, qa: Quat, b: &Body, pb: DVec3, qb: Quat, limit: usize) -> usize {
         let inv = qb.inverse();
         let mut count = 0;
-        for y in 0..a.grid.size.y {
-            for z in 0..a.grid.size.z {
-                for x in 0..a.grid.size.x {
-                    let c = a.grid.min + IVec3::new(x, y, z);
+        let (from, to) = Self::shared_cells(a, pa, qa, b, pb, qb);
+        for y in from.y..to.y {
+            for z in from.z..to.z {
+                for x in from.x..to.x {
+                    let c = IVec3::new(x, y, z);
                     if a.grid.get(c) & SOLID == 0 {
                         continue;
                     }
@@ -432,10 +441,7 @@ impl World {
                 if bmin.x > amax.x {
                     break;
                 }
-                if linked.contains(&(a, c)) {
-                    continue;
-                }
-                if bmin.y > amax.y || bmax.y < amin.y || bmin.z > amax.z || bmax.z < amin.z {
+                if bmin.y > amax.y || bmax.y < amin.y || bmin.z > amax.z || bmax.z < amin.z || linked.contains(&(a, c)) {
                     continue;
                 }
                 let ba = &self.bodies[&a];
@@ -538,8 +544,15 @@ impl World {
         out
     }
 
+    fn touched_by(&self, proxies: &HashSet<RigidBodyHandle>) -> HashSet<ColliderHandle> {
+        let near = &self.lanes[0];
+        let colliders = proxies.iter().filter_map(|h| near.bodies.get(*h)).flat_map(|rb| rb.colliders());
+        colliders.flat_map(|c| near.narrow_phase.contact_pairs_with(*c).filter(|p| p.has_any_active_contact()).map(move |p| if p.collider1 == *c { p.collider2 } else { p.collider1 })).collect()
+    }
+
     pub(super) fn calm_and_rescue(&mut self, carried: &HashSet<i32>, proxies: &HashSet<RigidBodyHandle>) {
         let motor: HashSet<i32> = self.joints.values().filter(|j| j.motor_vel.abs() > 1e-4 || j.drive_active()).flat_map(|j| [j.a, j.b]).collect();
+        let pressed = self.touched_by(proxies);
         let mut rescue: Vec<i32> = Vec::new();
         let mut wake: Vec<i32> = Vec::new();
         let mut ready: Vec<i32> = Vec::new();
@@ -560,14 +573,7 @@ impl World {
             let lin = rb.linvel().length();
             let ang = rb.angvel().length() * b.radius.max(1.0);
             let pushed = b.force != Vec3::ZERO || b.torque != Vec3::ZERO;
-            let on_player = {
-                let world = &self.lanes[b.lane];
-                world.narrow_phase.contact_pairs_with(b.collider).any(|pair| {
-                    let other = if pair.collider1 == b.collider { pair.collider2 } else { pair.collider1 };
-                    pair.has_any_active_contact() && world.colliders.get(other).and_then(|c| c.parent()).is_some_and(|h| proxies.contains(&h))
-                })
-            };
-            let quiet = lin < 0.12 && ang < 0.12 && !pushed && !motor.contains(&id) && !carried.contains(&id) && !on_player;
+            let quiet = lin < 0.12 && ang < 0.12 && !pushed && !motor.contains(&id) && !carried.contains(&id) && !pressed.contains(&b.collider);
             let calm = if quiet { b.calm.saturating_add(1) } else { 0 };
             if (self.tick + id as u32).is_multiple_of(40) && b.voxel_count < 4096 {
                 let (pos, rot) = self.body_world_pose(b);

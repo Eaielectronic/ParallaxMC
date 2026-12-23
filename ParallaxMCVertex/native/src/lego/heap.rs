@@ -37,15 +37,23 @@ impl Grid {
         Some(((l.y * self.n.z + l.z) * self.n.x + l.x) as usize)
     }
 
-    fn solid(&self, c: IVec3) -> bool {
-        self.idx(c).is_some_and(|i| self.occ[i] & SOLID != 0)
+    fn exposed(&self, c: IVec3) -> bool {
+        [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z].iter().any(|d| self.idx(c + *d).is_some_and(|i| self.occ[i] & SOLID == 0))
     }
 
-    fn exposed(&self, c: IVec3) -> bool {
-        [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z].iter().any(|d| {
-            let o = c + *d;
-            self.idx(o).is_some() && !self.solid(o)
-        })
+    fn strides(&self) -> [usize; 3] {
+        [1, (self.n.x * self.n.z) as usize, self.n.x as usize]
+    }
+
+    fn offsets(&self, span: i32) -> Vec<(IVec3, usize)> {
+        let [_, up, side] = self.strides();
+        let mut out = Vec::with_capacity((span * span * span) as usize);
+        for y in 0..span {
+            for z in 0..span {
+                out.extend((0..span).map(|x| (IVec3::new(x, y, z), y as usize * up + z as usize * side + x as usize)));
+            }
+        }
+        out
     }
 }
 
@@ -100,7 +108,8 @@ fn keep_free(c: IVec3, view: &View) -> bool {
 }
 
 fn close(g: &mut Grid, view: &View) {
-    let mut fill: Vec<IVec3> = Vec::new();
+    let mut fill: Vec<usize> = Vec::new();
+    let strides = g.strides();
     for (axis, gap) in [(0usize, GAP_SIDE), (2, GAP_SIDE), (1, GAP_UP)] {
         let (a, b) = match axis {
             0 => (1, 2),
@@ -109,26 +118,24 @@ fn close(g: &mut Grid, view: &View) {
         };
         for i in 0..g.n[a] {
             for j in 0..g.n[b] {
-                let mut last: Option<i32> = None;
-                for k in 0..g.n[axis] {
+                let first = i as usize * strides[a] + j as usize * strides[b];
+                let at = |k: usize| first + k * strides[axis];
+                let cell = |k: usize| {
                     let mut c = g.lo;
                     c[a] += i;
                     c[b] += j;
-                    c[axis] += k;
-                    if !g.solid(c) {
+                    c[axis] += k as i32;
+                    c
+                };
+                let mut last: Option<usize> = None;
+                for k in 0..g.n[axis] as usize {
+                    if g.occ[at(k)] & SOLID == 0 {
                         continue;
                     }
                     if let Some(prev) = last {
-                        let run = (k - prev - 1) as usize;
-                        if run > 0 && run <= gap {
-                            let cells: Vec<IVec3> = (prev + 1..k).map(|t| {
-                                let mut e = c;
-                                e[axis] = g.lo[axis] + t;
-                                e
-                            }).collect();
-                            if !cells.iter().any(|e| keep_free(*e, view)) {
-                                fill.extend(cells);
-                            }
+                        let run = k - prev - 1;
+                        if run > 0 && run <= gap && !(prev + 1..k).any(|t| keep_free(cell(t), view)) {
+                            fill.extend((prev + 1..k).map(at));
                         }
                     }
                     last = Some(k);
@@ -136,18 +143,17 @@ fn close(g: &mut Grid, view: &View) {
             }
         }
     }
-    for c in fill {
-        if let Some(i) = g.idx(c) {
-            g.occ[i] |= SOLID;
-        }
+    for i in fill {
+        g.occ[i] |= SOLID;
     }
 }
 
 fn pack(g: &mut Grid, out: &mut Vec<Cube>) {
     for (span, code) in [(4, 2), (2, 1), (1, 0)] {
-        let start = |v: i32| v.div_euclid(span) * span;
+        let start = |v: i32| (v + span - 1).div_euclid(span) * span;
         let lo = IVec3::new(start(g.lo.x), start(g.lo.y), start(g.lo.z));
-        let hi = g.lo + g.n;
+        let cells = g.offsets(span);
+        let hi = g.lo + g.n - IVec3::splat(span - 1);
         let mut y = lo.y;
         while y < hi.y {
             let mut z = lo.z;
@@ -155,7 +161,7 @@ fn pack(g: &mut Grid, out: &mut Vec<Cube>) {
                 let mut x = lo.x;
                 while x < hi.x {
                     let c0 = IVec3::new(x, y, z);
-                    if let Some(()) = block(g, c0, span) {
+                    if block(g, c0, &cells) {
                         out.push(Cube { min: c0.as_dvec3() * CS, size: span as f64 * CS, key: IVec3::new(x * 4 + code, y, z), kind: LATTICE });
                     }
                     x += span;
@@ -167,32 +173,15 @@ fn pack(g: &mut Grid, out: &mut Vec<Cube>) {
     }
 }
 
-fn block(g: &mut Grid, c0: IVec3, span: i32) -> Option<()> {
-    let mut fresh = false;
-    for dy in 0..span {
-        for dz in 0..span {
-            for dx in 0..span {
-                let c = c0 + IVec3::new(dx, dy, dz);
-                let i = g.idx(c)?;
-                if g.occ[i] & SOLID == 0 {
-                    return None;
-                }
-                if g.occ[i] & DONE == 0 && g.exposed(c) {
-                    fresh = true;
-                }
-            }
-        }
+fn block(g: &mut Grid, c0: IVec3, cells: &[(IVec3, usize)]) -> bool {
+    let Some(first) = g.idx(c0) else {
+        return false;
+    };
+    if cells.iter().any(|(_, i)| g.occ[first + i] & SOLID == 0) || !cells.iter().any(|(d, i)| g.occ[first + i] & DONE == 0 && g.exposed(c0 + *d)) {
+        return false;
     }
-    if !fresh {
-        return None;
+    for (_, i) in cells {
+        g.occ[first + i] |= DONE;
     }
-    for dy in 0..span {
-        for dz in 0..span {
-            for dx in 0..span {
-                let i = g.idx(c0 + IVec3::new(dx, dy, dz))?;
-                g.occ[i] |= DONE;
-            }
-        }
-    }
-    Some(())
+    true
 }
