@@ -1,5 +1,6 @@
 use crate::contact::{self, Pill, Solid};
 use crate::ground;
+use crate::keeper::free_path;
 use crate::prelude::*;
 
 const NEAR: f64 = 2.0;
@@ -42,13 +43,19 @@ impl Vertex {
         let along = speed.as_dvec3().normalize_or_zero();
         let reach = OUT + speed.length() as f64 * 0.05;
         dirs.retain(|dir| dir.dot(along) > AGAINST);
-        let cost = |v: DVec3| v.length() * if v.y > 0.0 { UP_COST } else { 1.0 };
+        let kept = self.side_kept(p, b.id, mover, base, reach);
+        let cost = |v: DVec3| match kept {
+            Some(from) => (!free_path(std::slice::from_ref(mover), full, from, base + v), (base + v).distance(from)),
+            None => (false, v.length() * if v.y > 0.0 { UP_COST } else { 1.0 }),
+        };
         let out = dirs
             .into_iter()
             .filter_map(|dir| contact::clear_along(&near, full, base, dir, reach))
             .map(|at| at - base)
             .filter(|v| contact::first(&still, core, base, *v).is_none() && ground::reachable(world, height, base, base + *v))
-            .min_by(|a, b| cost(*a).total_cmp(&cost(*b)));
+            .map(|v| (cost(v), v))
+            .min_by(|(a, _), (b, _)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+            .map(|(_, v)| v);
         if let Some(move_by) = out {
             return Some(Shove { move_by, speed, crush: false });
         }

@@ -145,9 +145,13 @@ fn run(e: &mut Engine, ticks: usize, first: Writer, water_top: i32, player: Opti
 }
 
 fn body_cells(w: &mut Writer, id: i32, flags: u8, origin: [f64; 3], cells: &[[i16; 3]]) {
+    body_cells_of(w, id, 0, flags, origin, cells);
+}
+
+fn body_cells_of(w: &mut Writer, id: i32, kind: u8, flags: u8, origin: [f64; 3], cells: &[[i16; 3]]) {
     w.u8(3);
     w.i32(id);
-    w.u8(0);
+    w.u8(kind);
     w.u8(flags);
     w.f64(origin[0]);
     w.f64(origin[1]);

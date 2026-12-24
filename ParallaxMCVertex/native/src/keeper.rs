@@ -20,7 +20,7 @@ pub struct Keeper {
     pub setback: Option<DVec3>,
 }
 
-fn free_path(near: &[Solid], body: Pill, from: DVec3, to: DVec3) -> bool {
+pub(crate) fn free_path(near: &[Solid], body: Pill, from: DVec3, to: DVec3) -> bool {
     let d = to - from;
     if contact::first(near, body, from, d).is_none() {
         return true;
@@ -55,15 +55,32 @@ impl Vertex {
         DVec3::new(end.x, 0.0, end.z)
     }
 
+    pub(crate) fn side_kept(&self, p: &Player, id: i32, solid: &Solid, at: DVec3, reach: f64) -> Option<DVec3> {
+        let core = Pill::player(p.height(), INSET, LOW);
+        let spot = p.keeper.spots.iter().find(|v| v.0 == id)?.1;
+        Some(solid.frame.world(spot)).filter(|w| w.distance(at) < reach && !solid.overlaps(core, *w))
+    }
+
+    pub(crate) fn note_seat(&mut self, world: &World, pid: i32) {
+        let Some(p) = self.players.get(&pid).filter(|p| p.flags & PF_SEATED != 0) else { return };
+        let spots = if p.flags & PF_GHOST == 0 { self.spots(world, p.pos) } else { Vec::new() };
+        self.players.get_mut(&pid).unwrap().keeper = Keeper { spots, ..Keeper::default() };
+    }
+
+    fn spots(&self, world: &World, at: DVec3) -> Vec<(i32, DVec3)> {
+        let (bodies, near) = self.nearby(world, at, NEAR);
+        bodies.iter().zip(&near).map(|(b, s)| (b.id, s.frame.local(at))).collect()
+    }
+
     pub(crate) fn keep_players(&mut self, world: &mut World) {
         let pids: Vec<i32> = self.players.keys().copied().collect();
         for pid in pids {
             let (spots, setback) = {
                 let p = &self.players[&pid];
-                if p.keeper.waiting.is_some() {
+                if p.keeper.waiting.is_some() || p.flags & PF_SEATED != 0 {
                     continue;
                 }
-                if p.flags & (PF_SEATED | PF_GHOST) != 0 || p.arrive > 0 || !self.cfg.guard {
+                if p.flags & PF_GHOST != 0 || p.arrive > 0 || !self.cfg.guard {
                     (Vec::new(), None)
                 } else {
                     self.keep(world, p)

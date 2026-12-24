@@ -274,6 +274,7 @@ impl Layer for Vertex {
 
     fn player(&mut self, world: &mut World, pid: i32, pos: DVec3, on_ground: bool, flags: u8) {
         self.update(world, pid, pos, on_ground, flags);
+        self.note_seat(world, pid);
     }
 
     fn left(&mut self, world: &mut World, pid: i32) {

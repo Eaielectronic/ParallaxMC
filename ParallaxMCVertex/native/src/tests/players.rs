@@ -321,6 +321,49 @@ fn remise_en_place_jamais_de_l_autre_cote_d_un_sol_mince() {
     assert!(placed > 0, "aucune remise en place, le test ne prouve rien");
 }
 
+#[test]
+fn fin_du_mode_pont_le_plancher_qui_monte_ne_pousse_pas_dans_le_trou() {
+    let mut cells = Vec::new();
+    for x in 0..5i16 {
+        for z in 0..5i16 {
+            for y in 0..2i16 {
+                if (x, z) != (1, 2) {
+                    cells.push([x, y, z]);
+                }
+            }
+        }
+    }
+    let mut e = Engine::new();
+    let mut w = Writer::default();
+    body_cells_of(&mut w, 1, 1, 0, [0.0, 10.0, 0.0], &cells);
+    w.u8(6);
+    w.i32(1);
+    for v in [0.0, 13.0, 0.0, 0.0, 0.0, 0.0] {
+        w.f32(v);
+    }
+    players(&mut w, &[(7, [2.35, 12.0, 2.5], true)]);
+    e.step(&w.buf).unwrap();
+    let mut foot = 12.0;
+    for seated in (0..30).map(|k| k < 29) {
+        let mut w = Writer::default();
+        if seated {
+            foot = com(&e, 1)[1] + 1.0;
+        }
+        players(&mut w, &[(7, [2.35, foot, 2.5], seated)]);
+        if seated {
+            *w.buf.last_mut().unwrap() = crate::PF_SEATED | crate::PF_NO_CARRY;
+        }
+        w.u8(6);
+        w.i32(1);
+        for v in [0.0, 13.0, 0.0, 0.0, 0.0, 0.0] {
+            w.f32(v);
+        }
+        e.step(&w.buf).unwrap();
+    }
+    let (by, crush) = push_of(&e, 7).expect("poussé par le plancher");
+    assert!(crush == 0 && by[1] > 0.5 && by[0].abs() + by[2].abs() < 0.05, "poussé de côté {by:?}, écrasé {crush}");
+}
+
 fn crushed_out(roof: bool) -> [f64; 3] {
     let mut e = Engine::new();
     wall(&mut e, 0.0, 4.0);
