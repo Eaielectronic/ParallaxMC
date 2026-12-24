@@ -1,4 +1,5 @@
 use crate::contact::{self, Pill, Solid};
+use crate::ground;
 use crate::prelude::*;
 
 const NEAR: f64 = 3.0;
@@ -98,22 +99,25 @@ impl Vertex {
         if crossed.is_none() && !contact::overlaps(&near, core, pos) {
             return (spots_at(pos), None);
         }
-        let settle = |t: DVec3| crate::ground::lift(world, height, p.pos, t, crate::lego::player::STEP).filter(|up| *up == t || !contact::overlaps(&near, Pill::player(height, SKIN, SKIN), *up));
+        let settle = |t: DVec3| {
+            ground::lift(world, height, p.pos, t, crate::lego::player::STEP)
+                .filter(|up| *up == t || !contact::overlaps(&near, Pill::player(height, SKIN, SKIN), *up))
+                .filter(|up| ground::reachable(world, height, p.pos, *up))
+        };
         let own = ids.iter().position(|id| *id == p.carrier);
         let start = crossed.or(own).and_then(|k| starts[k]).or_else(|| starts.iter().flatten().next().copied());
-        let target = match start {
-            Some(from) if !contact::overlaps(&near, core, from) => {
-                let (end, walls) = contact::slide(&near, core, from, pos - from);
-                stand(&near, height, end)
-                    .or_else(|| walls.into_iter().filter_map(|n| clear_side(&near, height, end, n, NUDGE)).min_by(|a, b| a.distance(end).total_cmp(&b.distance(end))))
-                    .and_then(settle)
-                    .or_else(|| nearest_clear(&near, height, from, NUDGE, &settle))
-                    .or_else(|| settle(from))
-                    .or_else(|| nearest_clear(&near, height, pos, OUT, &settle))
+        let beside = |from: DVec3| {
+            if contact::overlaps(&near, core, from) {
+                return nearest_clear(&near, height, from, OUT, &settle);
             }
-            Some(from) => nearest_clear(&near, height, from, OUT, &settle),
-            None => nearest_clear(&near, height, pos, OUT, &settle),
+            let (end, walls) = contact::slide(&near, core, from, pos - from);
+            stand(&near, height, end)
+                .or_else(|| walls.into_iter().filter_map(|n| clear_side(&near, height, end, n, NUDGE)).min_by(|a, b| a.distance(end).total_cmp(&b.distance(end))))
+                .and_then(settle)
+                .or_else(|| nearest_clear(&near, height, from, NUDGE, &settle))
+                .or_else(|| settle(from))
         };
+        let target = start.and_then(beside).or_else(|| nearest_clear(&near, height, pos, OUT, &settle));
         match target {
             Some(t) => (spots_at(t), Some(t)),
             None => (Vec::new(), None),

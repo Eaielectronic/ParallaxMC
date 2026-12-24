@@ -225,14 +225,14 @@ fn mur_au_repos_sort_une_seule_fois_le_joueur_enfonce() {
     assert!(placed[0][0] >= 1.3 || placed[0][0] <= -0.3 || placed[0][1] >= 3.9, "toujours dans le mur : {placed:?}");
 }
 
-fn floor(w: &mut Writer, class: u8) {
+fn floor(w: &mut Writer, class: u8, under: u8) {
     for (x, z) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
         w.u8(9);
         w.i32(x);
         w.i32(-1);
         w.i32(z);
         w.u8(1);
-        let mut cls = vec![parallaxmc_engine::terrain::SOLID; 4096];
+        let mut cls = vec![under; 4096];
         for i in 0..256 {
             cls[parallaxmc_engine::terrain::index(i % 16, 15, i / 16)] = class;
         }
@@ -240,13 +240,13 @@ fn floor(w: &mut Writer, class: u8) {
     }
 }
 
-fn dropped_on_player(class: u8, top: f64) {
+fn dropped_on_player(class: u8, under: u8, top: f64) {
     let mut placed = 0;
     for k in 0..200 {
         let turn = |n: i32| ((k * n + n) % 101) as f32 / 50.0 - 1.0;
         let mut e = Engine::new();
         let mut w = Writer::default();
-        floor(&mut w, class);
+        floor(&mut w, class, under);
         material(&mut w, 1, 1000.0);
         e.step(&w.buf).unwrap();
         let mut at = [0.5, top, 0.5];
@@ -276,16 +276,52 @@ fn dropped_on_player(class: u8, top: f64) {
 
 #[test]
 fn remise_en_place_jamais_dans_le_sol() {
-    dropped_on_player(parallaxmc_engine::terrain::SOLID, 0.0);
+    dropped_on_player(parallaxmc_engine::terrain::SOLID, parallaxmc_engine::terrain::SOLID, 0.0);
 }
 
 #[test]
 fn remise_en_place_jamais_dans_une_dalle() {
-    dropped_on_player(parallaxmc_engine::terrain::SLAB_LOW, -0.5);
+    dropped_on_player(parallaxmc_engine::terrain::SLAB_LOW, parallaxmc_engine::terrain::SOLID, -0.5);
 }
 
 #[test]
-fn crushed_against_terrain() {
+fn remise_en_place_jamais_de_l_autre_cote_d_un_sol_mince() {
+    let mut placed = 0;
+    for k in 0..800 {
+        let turn = |n: i32| ((k * n + n) % 101) as f64 / 50.0 - 1.0;
+        let mut e = Engine::new();
+        let mut w = Writer::default();
+        floor(&mut w, parallaxmc_engine::terrain::SOLID, parallaxmc_engine::terrain::AIR);
+        material(&mut w, 1, 1000.0);
+        body(&mut w, 1, 0, 0, [1.0, 0.0, -1.0], [3, 5, 3], 1);
+        e.step(&w.buf).unwrap();
+        for tick in 0..28 {
+            let mut w = Writer::default();
+            players(&mut w, &[(7, [0.5, 0.0, 0.5], true)]);
+            if tick == 24 {
+                w.u8(5);
+                w.i32(1);
+                for v in [0.5 + 4.0 * turn(37), 1.0 + 5.0 * turn(41), 0.5 + 4.0 * turn(43)] {
+                    w.f64(v);
+                }
+                for v in [turn(17), turn(29), turn(31), turn(47) + 0.01] {
+                    w.f32(v as f32);
+                }
+            }
+            e.step(&w.buf).unwrap();
+            for r in records(&e.out.buf).iter().filter(|r| r.kind == OUT_SETBACK) {
+                let mut rd = Reader::new(&r.data);
+                rd.i32().unwrap();
+                let at = [rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap()];
+                placed += 1;
+                assert!(at[1] >= -1e-7, "passé sous le sol : essai {k} tick {tick} {at:?}");
+            }
+        }
+    }
+    assert!(placed > 0, "aucune remise en place, le test ne prouve rien");
+}
+
+fn crushed_out(roof: bool) -> [f64; 3] {
     let mut e = Engine::new();
     wall(&mut e, 0.0, 4.0);
     let mut w = Writer::default();
@@ -295,26 +331,37 @@ fn crushed_against_terrain() {
     w.i32(0);
     w.u8(1);
     let mut cls = vec![0u8; 4096];
-    for y in 0..3 {
-        for z in 0..16 {
+    for z in 0..16 {
+        for y in 0..3 {
             cls[parallaxmc_engine::terrain::index(3, y, z)] = parallaxmc_engine::terrain::SOLID;
+        }
+        for x in (0..16).filter(|_| roof) {
+            cls[parallaxmc_engine::terrain::index(x, 4, z)] = parallaxmc_engine::terrain::SOLID;
         }
     }
     w.buf.extend_from_slice(&cls);
     e.step(&w.buf).unwrap();
-    let mut crushed = false;
     for _ in 0..40 {
         let mut w = Writer::default();
         players(&mut w, &[(7, [2.6, 0.0, 0.5], true)]);
         e.step(&w.buf).unwrap();
-        if let Some((p, c)) = push_of(&e, 7)
-            && c == 1 {
-                assert!(p[1] > 0.5, "éjection vers le haut {p:?}");
-                crushed = true;
-                break;
-            }
+        if let Some((p, 1)) = push_of(&e, 7) {
+            return p;
+        }
     }
-    assert!(crushed);
+    panic!("jamais écrasé");
+}
+
+#[test]
+fn crushed_against_terrain() {
+    let p = crushed_out(false);
+    assert!(p[1] > 0.5, "éjection vers le haut {p:?}");
+}
+
+#[test]
+fn ecrase_jamais_pousse_a_travers_le_plafond() {
+    let p = crushed_out(true);
+    assert!(p[1] <= 4.0 - 1.8 + 1e-3, "poussé à travers le plafond {p:?}");
 }
 
 #[test]

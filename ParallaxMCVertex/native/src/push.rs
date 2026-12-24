@@ -1,4 +1,5 @@
 use crate::contact::{self, Pill, Solid};
+use crate::ground;
 use crate::prelude::*;
 
 const NEAR: f64 = 2.0;
@@ -46,12 +47,12 @@ impl Vertex {
             .into_iter()
             .filter_map(|dir| contact::clear_along(&near, full, base, dir, reach))
             .map(|at| at - base)
-            .filter(|v| contact::first(&still, core, base, *v).is_none() && !self.in_ground(world, base + *v, height) && !self.in_ground(world, base + *v * 0.5, height))
+            .filter(|v| contact::first(&still, core, base, *v).is_none() && ground::reachable(world, height, base, base + *v))
             .min_by(|a, b| cost(*a).total_cmp(&cost(*b)));
         if let Some(move_by) = out {
             return Some(Shove { move_by, speed, crush: false });
         }
-        let free = |v: &DVec3| !contact::overlaps(&near, core, base + *v) && !self.in_ground(world, base + *v, height);
+        let free = |v: &DVec3| !contact::overlaps(&near, core, base + *v) && ground::reachable(world, height, base, base + *v);
         let move_by = (1..=(CRUSH_UP / CRUSH_STEP) as i32).map(|k| DVec3::Y * CRUSH_STEP * k as f64).find(free).unwrap_or(DVec3::ZERO);
         Some(Shove { move_by, speed, crush: true })
     }

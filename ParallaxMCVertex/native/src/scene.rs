@@ -26,12 +26,6 @@ impl Vertex {
             .unzip()
     }
 
-    pub(crate) fn in_ground(&self, world: &World, foot: DVec3, height: f64) -> bool {
-        [0.12, height * 0.5, height - 0.05].iter().any(|dy| {
-            [(-0.2, -0.2), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2), (0.0, 0.0)].iter().any(|(dx, dz)| world.class_at(foot + DVec3::new(*dx, *dy, *dz)) == terrain::SOLID)
-        })
-    }
-
     pub(crate) fn speed_at(&self, world: &World, b: &Body, at: DVec3) -> Vec3 {
         world.lanes[b.lane].bodies[b.handle].velocity_at_point(world.to_local(at))
     }
