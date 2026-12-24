@@ -39,11 +39,11 @@ fn clear_side(near: &[Solid], height: f64, foot: DVec3, dir: DVec3, reach: f64) 
     contact::clear_along(near, Pill::player(height, -SKIN, low), foot, dir, reach).and_then(|p| stand(near, height, p))
 }
 
-fn nearest_clear(near: &[Solid], height: f64, foot: DVec3, reach: f64, terrain: &impl Fn(DVec3) -> bool) -> Option<DVec3> {
+fn nearest_clear(near: &[Solid], height: f64, foot: DVec3, reach: f64, settle: &impl Fn(DVec3) -> Option<DVec3>) -> Option<DVec3> {
     [DVec3::Y, DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z]
         .into_iter()
         .filter_map(|dir| clear_side(near, height, foot, dir, reach))
-        .filter(|p| !terrain(*p))
+        .filter_map(settle)
         .min_by(|a, b| a.distance(foot).total_cmp(&b.distance(foot)))
 }
 
@@ -98,7 +98,7 @@ impl Vertex {
         if crossed.is_none() && !contact::overlaps(&near, core, pos) {
             return (spots_at(pos), None);
         }
-        let terrain = |f: DVec3| self.in_ground(world, f, height);
+        let settle = |t: DVec3| crate::ground::lift(world, height, p.pos, t, crate::lego::player::STEP).filter(|up| *up == t || !contact::overlaps(&near, Pill::player(height, SKIN, SKIN), *up));
         let own = ids.iter().position(|id| *id == p.carrier);
         let start = crossed.or(own).and_then(|k| starts[k]).or_else(|| starts.iter().flatten().next().copied());
         let target = match start {
@@ -106,12 +106,13 @@ impl Vertex {
                 let (end, walls) = contact::slide(&near, core, from, pos - from);
                 stand(&near, height, end)
                     .or_else(|| walls.into_iter().filter_map(|n| clear_side(&near, height, end, n, NUDGE)).min_by(|a, b| a.distance(end).total_cmp(&b.distance(end))))
-                    .filter(|t| !terrain(*t))
-                    .or_else(|| nearest_clear(&near, height, from, NUDGE, &terrain))
-                    .or(Some(from))
+                    .and_then(settle)
+                    .or_else(|| nearest_clear(&near, height, from, NUDGE, &settle))
+                    .or_else(|| settle(from))
+                    .or_else(|| nearest_clear(&near, height, pos, OUT, &settle))
             }
-            Some(from) => nearest_clear(&near, height, from, OUT, &terrain),
-            None => nearest_clear(&near, height, pos, OUT, &terrain),
+            Some(from) => nearest_clear(&near, height, from, OUT, &settle),
+            None => nearest_clear(&near, height, pos, OUT, &settle),
         };
         match target {
             Some(t) => (spots_at(t), Some(t)),

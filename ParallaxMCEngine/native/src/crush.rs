@@ -161,7 +161,7 @@ fn crush(floor: bool, speed: f32, size: [i32; 3], kind: u8, down: f32) -> (Vec<(
 fn coffres_ecrases_par_une_grosse_boite_restent_sur_le_sol() {
     let mut bad = Vec::new();
     for floor in [false, true] {
-        for (kind, down, speed) in [(0u8, 0.0f32, 0.5f32), (0, 0.0, 6.0), (0, 8.0, 2.0), (0, 25.0, 6.0), (1, 0.0, 2.0), (1, 3.0, 2.0)] {
+        for (kind, down, speed) in [(0u8, 0.0f32, 0.5f32), (0, 0.0, 6.0), (0, 0.0, 0.3), (0, 0.0, 0.7), (0, 0.0, 0.85), (0, 0.0, 1.1), (0, 0.0, 1.6), (0, 8.0, 2.0), (0, 25.0, 6.0), (1, 0.0, 2.0), (1, 3.0, 2.0)] {
             for size in [[10, 3, 10], [16, 6, 16]] {
                 let (low, fin) = crush(floor, speed, size, kind, down);
                 let worst = low.iter().map(|l| l.1).fold(f64::MAX, f64::min);

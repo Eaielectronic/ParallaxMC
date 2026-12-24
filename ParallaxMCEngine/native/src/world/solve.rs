@@ -8,6 +8,17 @@ pub struct Row {
     index: usize,
 }
 
+fn runs_into((lo, hi): (DVec3, DVec3), step: DVec3, (olo, ohi): (DVec3, DVec3)) -> bool {
+    let gap = (olo - hi).max(lo - ohi);
+    let facing = (0..3).fold(0, |best, k| if gap[k] > gap[best] { k } else { best });
+    let (end_lo, end_hi) = (lo + step, hi + step);
+    let (swept_lo, swept_hi) = (lo.min(end_lo), hi.max(end_hi));
+    (0..3).all(|k| {
+        let (a, b, skin) = if k == facing { (end_lo[k], end_hi[k], PIN_SKIN) } else { (swept_lo[k], swept_hi[k], PIN_EDGE) };
+        a < ohi[k] - skin && b > olo[k] + skin
+    })
+}
+
 impl World {
     pub(super) fn tiers_due(&mut self) -> bool {
         let n = self.order.len();
@@ -315,10 +326,7 @@ impl World {
             };
             let (klo, khi) = exact(k);
             let (olo, ohi) = exact(o);
-            let (olo, ohi) = (olo + DVec3::splat(PIN_SKIN), ohi - DVec3::splat(PIN_SKIN));
-            let (nlo, nhi) = (klo + step, khi + step);
-            let touch = nlo.x < ohi.x && nhi.x > olo.x && nlo.y < ohi.y && nhi.y > olo.y && nlo.z < ohi.z && nhi.z > olo.z;
-            if !touch || step.dot(po - pos) <= 0.0 {
+            if !runs_into((klo, khi), step, (olo, ohi)) || step.dot(po - pos) <= 0.0 {
                 continue;
             }
             let probes = Self::kinematic_probes(o);
@@ -491,7 +499,7 @@ impl World {
         }
     }
 
-    fn calm_groups(&self, ready: &[i32]) -> Vec<i32> {
+    fn calm_groups(&self, ready: &[i32]) -> Vec<Vec<i32>> {
         if ready.is_empty() {
             return Vec::new();
         }
@@ -500,21 +508,37 @@ impl World {
             let b = &self.bodies[id];
             ((b.lane, b.handle), *id)
         }).collect();
+        let mut linked: HashMap<i32, Vec<i32>> = HashMap::new();
+        for j in self.joints.values() {
+            linked.entry(j.a).or_default().push(j.b);
+            linked.entry(j.b).or_default().push(j.a);
+        }
         let mut seen: HashSet<i32> = HashSet::new();
         let mut out = Vec::new();
-        let mut group = Vec::new();
         let mut stack = Vec::new();
         for &start in ready {
             if !seen.insert(start) {
                 continue;
             }
-            group.clear();
+            let mut group = Vec::new();
             stack.push(start);
             let mut whole = true;
             while let Some(id) = stack.pop() {
                 group.push(id);
                 let b = &self.bodies[&id];
                 let w = &self.lanes[b.lane];
+                for o in linked.get(&id).into_iter().flatten() {
+                    if calm.contains(o) {
+                        if seen.insert(*o) {
+                            stack.push(*o);
+                        }
+                    } else if self.bodies.get(o).is_some_and(|o| {
+                        let rb = &self.lanes[o.lane].bodies[o.handle];
+                        rb.is_dynamic() && !rb.is_sleeping()
+                    }) {
+                        whole = false;
+                    }
+                }
                 for pair in w.narrow_phase.contact_pairs_with(b.collider) {
                     if !pair.has_any_active_contact() {
                         continue;
@@ -538,10 +562,25 @@ impl World {
                 }
             }
             if whole {
-                out.extend_from_slice(&group);
+                out.push(group);
             }
         }
         out
+    }
+
+    pub(super) fn wake_whole_groups(&mut self) {
+        for group in std::mem::take(&mut self.dozing) {
+            let asleep = |id: &i32| self.bodies.get(id).is_some_and(|b| self.lanes[b.lane].bodies[b.handle].is_sleeping());
+            if group.iter().all(asleep) {
+                self.dozing.push(group);
+                continue;
+            }
+            for id in group {
+                if let Some(b) = self.bodies.get(&id).filter(|b| !b.heaped) {
+                    self.lanes[b.lane].bodies[b.handle].wake_up(true);
+                }
+            }
+        }
     }
 
     fn touched_by(&self, proxies: &HashSet<RigidBodyHandle>) -> HashSet<ColliderHandle> {
@@ -551,6 +590,7 @@ impl World {
     }
 
     pub(super) fn calm_and_rescue(&mut self, carried: &HashSet<i32>, proxies: &HashSet<RigidBodyHandle>) {
+        self.wake_whole_groups();
         let motor: HashSet<i32> = self.joints.values().filter(|j| j.motor_vel.abs() > 1e-4 || j.drive_active()).flat_map(|j| [j.a, j.b]).collect();
         let pressed = self.touched_by(proxies);
         let mut rescue: Vec<i32> = Vec::new();
@@ -591,7 +631,8 @@ impl World {
                 ready.push(id);
             }
         }
-        for id in self.calm_groups(&ready) {
+        self.dozing = self.calm_groups(&ready);
+        for id in self.dozing.iter().flatten().copied() {
             let b = self.bodies.get_mut(&id).unwrap();
             b.calm = 0;
             if crate::diag::on() {

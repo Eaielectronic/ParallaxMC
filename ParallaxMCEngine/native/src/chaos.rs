@@ -1,17 +1,20 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 
 use rapier3d::glamx::{IVec3, Vec3};
+use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::parry::query::{ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher};
 use rapier3d::prelude::Pose;
 
 use crate::proto::{Reader, Writer};
 use crate::terrain::{index, AIR, SOLID};
 use crate::tests::{material, records, Engine};
-use crate::touch::{voxels, Touch};
+use crate::blocks::{plain, Blocks};
+use crate::touch::Touch;
 use crate::world::{OUT_BODY_POSE, OUT_SECTION_REQ};
 
 const HALF: i32 = 24;
+const WALL: i32 = 8;
 
 struct Dice(u64);
 
@@ -42,7 +45,7 @@ fn arena(e: &Engine, w: &mut Writer) {
                 for x in 0..16 {
                     let (bx, by, bz) = (sx * 16 + x, sy * 16 + y, sz * 16 + z);
                     let edge = bx.abs().max(bz.abs());
-                    if edge <= HALF && by == -1 || edge == HALF && (0..8).contains(&by) {
+                    if edge <= HALF && by == -1 || edge == HALF && (0..WALL).contains(&by) {
                         cells[index(x, y, z)] = SOLID;
                     }
                 }
@@ -91,7 +94,7 @@ fn shapes() -> Vec<Vec<[i16; 3]>> {
     ]
 }
 
-pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64) {
+pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64, usize) {
     let mut e = Engine::new();
     let mut w = Writer::default();
     let mut dice = Dice(0x9E37_79B9_7F4A_7C15);
@@ -104,6 +107,7 @@ pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64) {
     }
     let mut poses: BTreeMap<i32, Vec<u8>> = BTreeMap::new();
     let mut spent = 0.0;
+    let (mut outside, mut through) = (HashSet::new(), 0);
     for t in 0..ticks {
         w.u8(11);
         w.u16(1);
@@ -131,6 +135,13 @@ pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64) {
             spent += at.elapsed().as_secs_f64();
         }
         w = Writer::default();
+        for (id, b) in e.world.bodies.iter() {
+            let at = e.world.body_world_pose(b).0;
+            let left = at.y < 0.0 || at.x.abs().max(at.z.abs()) > HALF as f64;
+            if left && outside.insert(*id) && at.y < WALL as f64 {
+                through += 1;
+            }
+        }
         for (kind, data) in records(&e.out.buf) {
             if kind == OUT_BODY_POSE {
                 poses.insert(i32::from_le_bytes(data[..4].try_into().unwrap()), data);
@@ -142,7 +153,7 @@ pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64) {
     for b in poses.values().flatten() {
         hash = (hash ^ *b as u64).wrapping_mul(0x0100_0000_01b3);
     }
-    (spent * 1000.0 / (ticks - 40) as f64, hash)
+    (spent * 1000.0 / (ticks - 40) as f64, hash, through)
 }
 
 fn grid(cells: &[[i16; 3]]) -> Vec<IVec3> {
@@ -164,9 +175,19 @@ fn traces(manifolds: &[ContactManifold<(), ()>]) -> Vec<(u32, u32, [u32; 3], Vec
 }
 
 #[test]
+fn la_boite_entoure_juste_les_blocs() {
+    for cells in shapes() {
+        let cells = grid(&cells);
+        let bounds = Blocks::shared(&cells).compute_local_aabb();
+        assert_eq!(bounds.mins, cells.iter().copied().reduce(IVec3::min).unwrap().as_vec3());
+        assert_eq!(bounds.maxs, cells.iter().copied().reduce(IVec3::max).unwrap().as_vec3() + 1.0);
+    }
+}
+
+#[test]
 fn les_contacts_sont_ceux_du_calcul_de_reference() {
     let mut dice = Dice(0x51_7C_C1_B7_27_22_0A_95);
-    let kinds: Vec<_> = shapes().iter().map(|s| voxels(&grid(s))).collect();
+    let kinds: Vec<_> = shapes().iter().map(|s| Blocks::shared(&grid(s))).collect();
     let mut touched = 0;
     for _ in 0..400 {
         let (a, b) = (&kinds[dice.next(kinds.len() as u64) as usize], &kinds[dice.next(kinds.len() as u64) as usize]);
@@ -178,8 +199,11 @@ fn les_contacts_sont_ceux_du_calcul_de_reference() {
         for _ in 0..12 {
             let pose = Pose::new(at, turn);
             Touch.contact_manifolds(&pose, &*a.0, &*b.0, 0.05, &mut ours, &mut mine).unwrap();
-            DefaultQueryDispatcher.contact_manifolds(&pose, &*a.0, &*b.0, 0.05, &mut theirs, &mut reference).unwrap();
+            DefaultQueryDispatcher.contact_manifolds(&pose, plain(&*a.0), plain(&*b.0), 0.05, &mut theirs, &mut reference).unwrap();
             assert_eq!(traces(&ours), traces(&theirs));
+            let apart = !a.compute_local_aabb().loosened(0.05).intersects(&b.compute_aabb(&pose));
+            let near = ours.iter().flat_map(|m| m.points.iter()).map(|p| p.dist).fold(f32::MAX, f32::min);
+            assert!(!apart || near >= 0.05, "contact à {near} hors des boîtes");
             touched += ours.iter().filter(|m| !m.points.is_empty()).count();
             at += slide;
             turn += spin;
@@ -189,9 +213,14 @@ fn les_contacts_sont_ceux_du_calcul_de_reference() {
 }
 
 #[test]
+fn le_chaos_ne_traverse_ni_le_sol_ni_les_murs() {
+    assert_eq!(storm(60, 400, true).2, 0);
+}
+
+#[test]
 #[ignore]
 fn mesure_du_chaos() {
     let n = std::env::var("CHAOS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
-    let (ms, hash) = storm(n, 400, true);
-    eprintln!("chaos {n} corps : {ms:.2} ms/tick, empreinte {hash:016x}");
+    let (ms, hash, through) = storm(n, 400, true);
+    eprintln!("chaos {n} corps : {ms:.2} ms/tick, empreinte {hash:016x}, traversées {through}");
 }

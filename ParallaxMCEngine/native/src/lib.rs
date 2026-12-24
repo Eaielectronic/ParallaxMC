@@ -1,4 +1,5 @@
 pub mod api;
+pub mod blocks;
 pub mod body;
 pub mod diag;
 pub mod fast;

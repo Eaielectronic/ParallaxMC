@@ -1,7 +1,5 @@
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, OnceLock, PoisonError, RwLock};
 
 use rapier3d::glamx::{IVec3, Vec3};
 use rapier3d::parry::bounding_volume::{Aabb, BoundingVolume};
@@ -11,12 +9,12 @@ use rapier3d::parry::query::{
     ShapeCastHit, ShapeDistance, ShapeIntersection, TypedWorkspaceData, Unsupported, WorkspaceData,
 };
 use rapier3d::parry::shape::{AxisMask, Cuboid, Shape, SupportMap, VoxelData, VoxelType, Voxels};
-use rapier3d::prelude::{Pose, SharedShape};
+use rapier3d::prelude::Pose;
 
+use crate::blocks::{plain, Blocks};
 use crate::fast::FastMap;
 
 const SCAN: usize = 24;
-const SWEEP: usize = 1024;
 const TOLERANCE: f32 = 1.0e-2;
 
 #[derive(Clone)]
@@ -42,6 +40,7 @@ impl WorkspaceData for Memory {
     }
 }
 
+#[derive(Clone)]
 struct Cell {
     at: IVec3,
     center: Vec3,
@@ -62,48 +61,16 @@ impl Cell {
     }
 }
 
-struct Skin {
+#[derive(Clone)]
+pub(crate) struct Skin {
     cells: Vec<Cell>,
     slots: Vec<u32>,
     low: IVec3,
     size: IVec3,
 }
 
-struct Known {
-    shape: SharedShape,
-    skin: OnceLock<Arc<Skin>>,
-}
-
-static KNOWN: LazyLock<RwLock<FastMap<usize, Known>>> = LazyLock::new(RwLock::default);
-static SWEEP_AT: AtomicUsize = AtomicUsize::new(SWEEP);
-
-fn address(v: &Voxels) -> usize {
-    std::ptr::from_ref(v) as usize
-}
-
-pub fn voxels(coords: &[IVec3]) -> SharedShape {
-    let shape = SharedShape::voxels(Vec3::ONE, coords);
-    if let Some(v) = shape.as_voxels() {
-        let mut known = KNOWN.write().unwrap_or_else(PoisonError::into_inner);
-        if known.len() >= SWEEP_AT.load(Ordering::Relaxed) {
-            known.retain(|_, k| Arc::strong_count(&k.shape.0) > 1);
-            SWEEP_AT.store(known.len() * 2 + SWEEP, Ordering::Relaxed);
-        }
-        known.insert(address(v), Known { shape: shape.clone(), skin: OnceLock::new() });
-    }
-    shape
-}
-
 impl Skin {
-    fn of(voxels: &Voxels) -> Arc<Skin> {
-        let known = KNOWN.read().unwrap_or_else(PoisonError::into_inner);
-        match known.get(&address(voxels)) {
-            Some(k) => k.skin.get_or_init(|| Arc::new(Skin::new(voxels))).clone(),
-            None => Arc::new(Skin::new(voxels)),
-        }
-    }
-
-    fn new(voxels: &Voxels) -> Skin {
+    pub(crate) fn new(voxels: &Voxels) -> Skin {
         let [low, high] = voxels.domain();
         let far = [low - IVec3::ONE, high];
         let mut skin = Skin { cells: Vec::new(), slots: Vec::new(), low, size: high - low };
@@ -163,13 +130,13 @@ fn cell(v: &VoxelData, kind: VoxelType, [low, high]: [IVec3; 2]) -> Cell {
 
 struct Side<'a> {
     voxels: &'a Voxels,
-    skin: Arc<Skin>,
+    skin: &'a Skin,
     radius: Vec3,
 }
 
 impl<'a> Side<'a> {
-    fn new(voxels: &'a Voxels) -> Self {
-        Side { voxels, skin: Skin::of(voxels), radius: voxels.voxel_size() / 2.0 }
+    fn new(blocks: &'a Blocks) -> Self {
+        Side { voxels: &blocks.voxels, skin: blocks.skin(), radius: blocks.voxels.voxel_size() / 2.0 }
     }
 
     fn stretched(&self, c: &Cell, domain: &Aabb) -> (Vec3, Cuboid) {
@@ -287,8 +254,8 @@ impl Pair<'_> {
 
 fn voxels_voxels<M: Default + Clone + Send + Sync, C: Default + Copy + Send + Sync>(
     pos12: &Pose,
-    one: &Voxels,
-    two: &Voxels,
+    one: &Blocks,
+    two: &Blocks,
     prediction: f32,
     manifolds: &mut Vec<ContactManifold<M, C>>,
     workspace: &mut Option<ContactManifoldsWorkspace>,
@@ -302,8 +269,8 @@ fn voxels_voxels<M: Default + Clone + Send + Sync, C: Default + Copy + Send + Sy
     memory.turn = !memory.turn;
     let turn = memory.turn;
     let mut old = std::mem::take(manifolds);
-    let box1 = one.local_aabb().loosened(prediction / 2.0);
-    let box2 = two.local_aabb().loosened(prediction / 2.0);
+    let box1 = one.voxels.local_aabb().loosened(prediction / 2.0);
+    let box2 = two.voxels.local_aabb().loosened(prediction / 2.0);
     let Some((shared1, shared2)) = box1.aligned_intersections(pos12, &box2) else {
         memory.tracked.clear();
         return;
@@ -312,8 +279,8 @@ fn voxels_voxels<M: Default + Clone + Send + Sync, C: Default + Copy + Send + Sy
     let (a, b) = (Side::new(one), Side::new(two));
     let margin = (a.radius + b.radius) * 10.0;
     let clipped = |full: Aabb, other: &Aabb| full.intersection(&other.add_half_extents(margin)).unwrap_or(full);
-    let domain_a = clipped(two.compute_aabb(pos12).add_half_extents(margin), &box1);
-    let domain_b = clipped(one.compute_aabb(&pos21).add_half_extents(margin), &box2);
+    let domain_a = clipped(two.voxels.compute_aabb(pos12).add_half_extents(margin), &box1);
+    let domain_b = clipped(one.voxels.compute_aabb(&pos21).add_half_extents(margin), &box2);
     let pair = Pair { pos12: *pos12, a, b, domain_a, domain_b, prediction };
     SCRATCH.with_borrow_mut(|Scratch { outer, inner }| {
         for flipped in [false, true] {
@@ -354,40 +321,40 @@ pub struct Touch;
 
 impl QueryDispatcher for Touch {
     fn intersection_test(&self, pos12: &Pose, a: &dyn Shape, b: &dyn Shape) -> Result<ShapeIntersection, Unsupported> {
-        DefaultQueryDispatcher.intersection_test(pos12, a, b)
+        DefaultQueryDispatcher.intersection_test(pos12, plain(a), plain(b))
     }
 
     fn distance(&self, pos12: &Pose, a: &dyn Shape, b: &dyn Shape) -> Result<ShapeDistance, Unsupported> {
-        DefaultQueryDispatcher.distance(pos12, a, b)
+        DefaultQueryDispatcher.distance(pos12, plain(a), plain(b))
     }
 
     fn contact(&self, pos12: &Pose, a: &dyn Shape, b: &dyn Shape, prediction: f32) -> Result<Option<Contact>, Unsupported> {
-        DefaultQueryDispatcher.contact(pos12, a, b, prediction)
+        DefaultQueryDispatcher.contact(pos12, plain(a), plain(b), prediction)
     }
 
     fn closest_points(&self, pos12: &Pose, a: &dyn Shape, b: &dyn Shape, max: f32) -> Result<ClosestPoints, Unsupported> {
-        DefaultQueryDispatcher.closest_points(pos12, a, b, max)
+        DefaultQueryDispatcher.closest_points(pos12, plain(a), plain(b), max)
     }
 
     fn cast_shapes(&self, pos12: &Pose, vel12: Vec3, a: &dyn Shape, b: &dyn Shape, options: ShapeCastOptions) -> Result<Option<ShapeCastHit>, Unsupported> {
-        DefaultQueryDispatcher.cast_shapes(pos12, vel12, a, b, options)
+        DefaultQueryDispatcher.cast_shapes(pos12, vel12, plain(a), plain(b), options)
     }
 
     fn cast_shapes_nonlinear(&self, m1: &NonlinearRigidMotion, a: &dyn Shape, m2: &NonlinearRigidMotion, b: &dyn Shape, start: f32, end: f32, stop: bool) -> Result<Option<ShapeCastHit>, Unsupported> {
-        DefaultQueryDispatcher.cast_shapes_nonlinear(m1, a, m2, b, start, end, stop)
+        DefaultQueryDispatcher.cast_shapes_nonlinear(m1, plain(a), m2, plain(b), start, end, stop)
     }
 }
 
 impl<M: Default + Clone + Send + Sync, C: Default + Copy + Send + Sync> PersistentQueryDispatcher<M, C> for Touch {
     fn contact_manifolds(&self, pos12: &Pose, a: &dyn Shape, b: &dyn Shape, prediction: f32, manifolds: &mut Vec<ContactManifold<M, C>>, workspace: &mut Option<ContactManifoldsWorkspace>) -> Result<(), Unsupported> {
-        if let (Some(one), Some(two)) = (a.as_voxels(), b.as_voxels()) {
+        if let (Some(one), Some(two)) = (Blocks::of(a), Blocks::of(b)) {
             voxels_voxels(pos12, one, two, prediction, manifolds, workspace);
             return Ok(());
         }
-        DefaultQueryDispatcher.contact_manifolds(pos12, a, b, prediction, manifolds, workspace)
+        DefaultQueryDispatcher.contact_manifolds(pos12, plain(a), plain(b), prediction, manifolds, workspace)
     }
 
     fn contact_manifold_convex_convex(&self, pos12: &Pose, a: &dyn Shape, b: &dyn Shape, n1: Option<&dyn NormalConstraints>, n2: Option<&dyn NormalConstraints>, prediction: f32, manifold: &mut ContactManifold<M, C>) -> Result<(), Unsupported> {
-        DefaultQueryDispatcher.contact_manifold_convex_convex(pos12, a, b, n1, n2, prediction, manifold)
+        DefaultQueryDispatcher.contact_manifold_convex_convex(pos12, plain(a), plain(b), n1, n2, prediction, manifold)
     }
 }

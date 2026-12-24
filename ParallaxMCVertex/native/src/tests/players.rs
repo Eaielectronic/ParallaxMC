@@ -225,6 +225,65 @@ fn mur_au_repos_sort_une_seule_fois_le_joueur_enfonce() {
     assert!(placed[0][0] >= 1.3 || placed[0][0] <= -0.3 || placed[0][1] >= 3.9, "toujours dans le mur : {placed:?}");
 }
 
+fn floor(w: &mut Writer, class: u8) {
+    for (x, z) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+        w.u8(9);
+        w.i32(x);
+        w.i32(-1);
+        w.i32(z);
+        w.u8(1);
+        let mut cls = vec![parallaxmc_engine::terrain::SOLID; 4096];
+        for i in 0..256 {
+            cls[parallaxmc_engine::terrain::index(i % 16, 15, i / 16)] = class;
+        }
+        w.buf.extend_from_slice(&cls);
+    }
+}
+
+fn dropped_on_player(class: u8, top: f64) {
+    let mut placed = 0;
+    for k in 0..200 {
+        let turn = |n: i32| ((k * n + n) % 101) as f32 / 50.0 - 1.0;
+        let mut e = Engine::new();
+        let mut w = Writer::default();
+        floor(&mut w, class);
+        material(&mut w, 1, 1000.0);
+        e.step(&w.buf).unwrap();
+        let mut at = [0.5, top, 0.5];
+        for tick in 0..50 {
+            let mut w = Writer::default();
+            players(&mut w, &[(7, at, true)]);
+            if tick == 22 {
+                body(&mut w, 1, 1, 0, [-1.0 + turn(37) as f64, top + 2.2, -1.0 + turn(43) as f64], [3, 3, 3], 1);
+                w.u8(6);
+                w.i32(1);
+                for v in [20.0 * turn(3), -14.0 + 10.0 * turn(11), 20.0 * turn(13), 12.0 * turn(17), 12.0 * turn(29), 12.0 * turn(31)] {
+                    w.f32(v);
+                }
+            }
+            e.step(&w.buf).unwrap();
+            for r in records(&e.out.buf).iter().filter(|r| r.kind == OUT_SETBACK) {
+                let mut rd = Reader::new(&r.data);
+                rd.i32().unwrap();
+                at = [rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap()];
+                placed += 1;
+                assert!(at[1] >= top - 1e-7, "enfoncé dans le sol : essai {k} tick {tick} {at:?}");
+            }
+        }
+    }
+    assert!(placed > 0, "aucune remise en place, le test ne prouve rien");
+}
+
+#[test]
+fn remise_en_place_jamais_dans_le_sol() {
+    dropped_on_player(parallaxmc_engine::terrain::SOLID, 0.0);
+}
+
+#[test]
+fn remise_en_place_jamais_dans_une_dalle() {
+    dropped_on_player(parallaxmc_engine::terrain::SLAB_LOW, -0.5);
+}
+
 #[test]
 fn crushed_against_terrain() {
     let mut e = Engine::new();

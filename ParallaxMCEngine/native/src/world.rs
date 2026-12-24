@@ -89,6 +89,7 @@ pub struct World {
     pub tier_tick: u32,
     pub tier_force: bool,
     pub removed: Vec<i32>,
+    dozing: Vec<Vec<i32>>,
 }
 
 fn lane_world(gravity: f32, iters: usize) -> PhysicsWorld {
@@ -212,6 +213,7 @@ pub fn air_pressure(y: f32) -> f32 {
 pub const REST_TICKS: u16 = 10;
 const REST_MOVE: f64 = 0.002;
 const PIN_SKIN: f64 = 0.02;
+const PIN_EDGE: f64 = 1e-3;
 const REST_BAND: f64 = 0.06;
 
 mod bodies;
@@ -264,6 +266,7 @@ impl World {
             tier_tick: 0,
             tier_force: true,
             removed: Vec::new(),
+            dozing: Vec::new(),
         }
     }
 }
@@ -355,6 +358,7 @@ impl<L: Layer> Engine<L> {
         w.gate_joints();
         w.lap("settle");
         w.keep_heaps_asleep();
+        w.wake_whole_groups();
         w.lap("drive_proxies");
         let mut hooks = PairFilter { pairs: HashSet::new() };
         layer.proxies(w, &mut hooks.pairs);

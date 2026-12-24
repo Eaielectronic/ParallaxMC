@@ -62,7 +62,7 @@ impl Section {
                 if solids.len() == 4096 {
                     out.push(SharedShape::cuboid(8.0, 8.0, 8.0));
                 } else if !solids.is_empty() {
-                    out.push(crate::touch::voxels(&solids));
+                    out.push(crate::blocks::Blocks::shared(&solids));
                 }
                 if !slabs.is_empty() {
                     out.push(SharedShape::compound(slabs));

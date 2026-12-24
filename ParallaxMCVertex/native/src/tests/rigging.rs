@@ -170,10 +170,10 @@ fn piston_push_wall(snap: bool, wall: bool) -> ([f64; 3], f32) {
     let mut e = Engine::new();
     let mut w = Writer::default();
     material(&mut w, 1, 600.0);
-    for sx in -1..=0 {
+    for sx in -1..=1 {
         for sy in -1..=0 {
             for sz in -1..=0 {
-                section(&mut w, [sx, sy, sz], |x, y, _| sy == 0 && sx == 0 && (y == 0 || (wall && x == 6 && y <= 3)));
+                section(&mut w, [sx, sy, sz], |x, y, _| sy == 0 && sx >= 0 && (y == 0 || (sx == 0 && wall && x == 6 && y <= 3)));
             }
         }
     }
@@ -223,9 +223,9 @@ fn piston_push_wall(snap: bool, wall: bool) -> ([f64; 3], f32) {
 #[test]
 fn piston_pousse_sans_ejecter() {
     let (d, _) = piston_push(false);
-    assert!((d[0] - 2.0).abs() < 0.2 && d[1].abs() < 0.1 && d[2].abs() < 0.1, "poussée libre {d:?}");
+    assert!((d[0] - 2.5).abs() < 0.2 && d[1].abs() < 0.1 && d[2].abs() < 0.1, "poussée libre {d:?}");
     let (d2, _) = piston_push(true);
-    assert!((d2[0] - 2.0).abs() < 0.2 && d2[1].abs() < 0.1, "poussée recalée {d2:?}");
+    assert!((d2[0] - 2.5).abs() < 0.2 && d2[1].abs() < 0.1, "poussée recalée {d2:?}");
     let (d3, v3) = piston_push_wall(false, true);
     assert!(d3[0].abs() < 0.1 && d3[1].abs() < 0.1 && v3 < 0.5, "caisse coincée {d3:?} {v3}");
 }
