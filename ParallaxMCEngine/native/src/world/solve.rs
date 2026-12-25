@@ -477,7 +477,7 @@ impl World {
                 let mut s = 0.25;
                 while s <= 6.0 && best.is_none() {
                     for dir in [DVec3::Y, DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z] {
-                        if Self::deep_overlap(mover, pm + dir * s, qm, other, po, qo, 1) == 0 {
+                        if Self::deep_overlap(mover, pm + dir * s, qm, other, po, qo, 1) == 0 && self.open_way(mover, (pm, qm), dir * (s + 0.05)) {
                             best = Some(dir * (s + 0.05));
                             break;
                         }

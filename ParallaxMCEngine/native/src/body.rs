@@ -185,6 +185,7 @@ pub struct Proto {
     pub friction: f32,
     pub restitution: f32,
     pub offset: Pose,
+    pub cores: Vec<crate::world::Core>,
 }
 
 pub const SOFT_CCD: f32 = 4.0;
@@ -361,6 +362,7 @@ pub fn bake(voxels: &[(IVec3, u16)], materials: &[Material], kind: u8, flags: u8
     } else {
         (crate::blocks::Blocks::shared(&coords), Pose::IDENTITY)
     };
+    let cores = crate::world::cores(&grid, &shape, &offset, com);
     let step = (voxels.len() / 512).max(1);
     let samples: Vec<Vec3> = voxels.iter().step_by(step).map(|v| v.0.as_vec3() + Vec3::splat(0.5)).collect();
     let weight = voxels.len() as f32 / samples.len().max(1) as f32;
@@ -374,6 +376,7 @@ pub fn bake(voxels: &[(IVec3, u16)], materials: &[Material], kind: u8, flags: u8
             friction: (friction / n) as f32,
             restitution: (restitution / n) as f32,
             offset,
+            cores,
         },
         grid,
         samples,

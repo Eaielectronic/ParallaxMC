@@ -53,6 +53,7 @@ impl World {
             b.proto = proto;
             b.grid = grid;
             b.samples = samples;
+            b.probes.clear();
             b.sample_weight = weight;
             b.voxel_count = voxels.len() as u32;
             b.radius = radius;

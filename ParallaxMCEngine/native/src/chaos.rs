@@ -7,7 +7,7 @@ use rapier3d::parry::query::{ContactManifold, DefaultQueryDispatcher, Persistent
 use rapier3d::prelude::Pose;
 
 use crate::proto::{Reader, Writer};
-use crate::terrain::{index, AIR, SOLID};
+use crate::terrain::{index, AIR, SLAB_LOW, SOLID};
 use crate::tests::{material, records, Engine};
 use crate::blocks::{plain, Blocks};
 use crate::touch::Touch;
@@ -15,6 +15,8 @@ use crate::world::{OUT_BODY_POSE, OUT_SECTION_REQ};
 
 const HALF: i32 = 24;
 const WALL: i32 = 8;
+
+const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 struct Dice(u64);
 
@@ -27,7 +29,7 @@ impl Dice {
     }
 }
 
-fn arena(e: &Engine, w: &mut Writer) {
+fn arena(e: &Engine, w: &mut Writer, floor: u8) {
     for (kind, data) in records(&e.out.buf) {
         if kind != OUT_SECTION_REQ {
             continue;
@@ -45,8 +47,10 @@ fn arena(e: &Engine, w: &mut Writer) {
                 for x in 0..16 {
                     let (bx, by, bz) = (sx * 16 + x, sy * 16 + y, sz * 16 + z);
                     let edge = bx.abs().max(bz.abs());
-                    if edge <= HALF && by == -1 || edge == HALF && (0..WALL).contains(&by) {
+                    if edge == HALF && (-1..WALL).contains(&by) {
                         cells[index(x, y, z)] = SOLID;
+                    } else if edge < HALF && by == -1 {
+                        cells[index(x, y, z)] = floor;
                     }
                 }
             }
@@ -95,9 +99,13 @@ fn shapes() -> Vec<Vec<[i16; 3]>> {
 }
 
 pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64, usize) {
+    tempest(count, ticks, if blasts { 1.0 } else { 0.0 }, SEED)
+}
+
+fn tempest(count: i32, ticks: u32, power: f32, seed: u64) -> (f64, u64, usize) {
     let mut e = Engine::new();
     let mut w = Writer::default();
-    let mut dice = Dice(0x9E37_79B9_7F4A_7C15);
+    let mut dice = Dice(seed);
     material(&mut w, 1, 600.0);
     material(&mut w, 2, 2400.0);
     let kinds = shapes();
@@ -117,15 +125,15 @@ pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64, usize) {
         }
         w.u8(1);
         w.u8(0);
-        if blasts && t > 60 && t % 40 == 0 {
+        if power > 0.0 && t > 60 && t % 40 == 0 {
             for _ in 0..count / 3 {
                 w.u8(6);
                 w.i32(10 + dice.next(count as u64) as i32);
                 for v in [dice.next(17) as f32 - 8.0, 4.0 + dice.next(8) as f32, dice.next(17) as f32 - 8.0] {
-                    w.f32(v);
+                    w.f32(v * power);
                 }
                 for _ in 0..3 {
-                    w.f32(dice.next(9) as f32 - 4.0);
+                    w.f32((dice.next(9) as f32 - 4.0) * power);
                 }
             }
         }
@@ -147,7 +155,7 @@ pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64, usize) {
                 poses.insert(i32::from_le_bytes(data[..4].try_into().unwrap()), data);
             }
         }
-        arena(&e, &mut w);
+        arena(&e, &mut w, SOLID);
     }
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for b in poses.values().flatten() {
@@ -218,9 +226,62 @@ fn le_chaos_ne_traverse_ni_le_sol_ni_les_murs() {
 }
 
 #[test]
+fn une_explosion_de_deux_cents_objets_ne_perce_pas_le_sol() {
+    for seed in 1..4u64 {
+        assert_eq!(tempest(200, 130, 3.0, seed.wrapping_mul(SEED) | 1).2, 0, "tirage {seed}");
+    }
+}
+
+#[test]
+fn un_bloc_ecrase_par_cinq_cents_tonnes_reste_sur_le_sol() {
+    for (floor, top) in [(SOLID, 0.0), (SLAB_LOW, -0.5)] {
+        for speed in [-5.0f32, -30.0, -80.0] {
+            let mut e = Engine::new();
+            let mut w = Writer::default();
+            material(&mut w, 1, 600.0);
+            material(&mut w, 2, 2400.0);
+            body(&mut w, 1, [0.0, 0.5, 0.0], &cuboid(1, 1, 1), 1);
+            body(&mut w, 2, [-2.6, 9.0, -2.3], &cuboid(6, 6, 6), 2);
+            for t in 0..160 {
+                w.u8(11);
+                w.u16(1);
+                w.i32(7);
+                for v in [0.0f64, 0.0, 0.0] {
+                    w.f64(v);
+                }
+                w.u8(1);
+                w.u8(0);
+                if t == 25 {
+                    w.u8(5);
+                    w.i32(2);
+                    for v in [-2.6f64, 9.0, -2.3] {
+                        w.f64(v);
+                    }
+                    for v in [0.0f32, 0.0, 0.0, 1.0] {
+                        w.f32(v);
+                    }
+                    w.u8(6);
+                    w.i32(2);
+                    for v in [0.0, speed, 0.0, 0.0, 0.0, 0.0] {
+                        w.f32(v);
+                    }
+                }
+                e.step(&w.buf).unwrap();
+                w = Writer::default();
+                arena(&e, &mut w, floor);
+                let low = e.world.body_world_pose(&e.world.bodies[&1]).0.y - top;
+                assert!(low > 0.3, "vitesse {speed}, tick {t} : le bloc est à {low} du sol");
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore]
 fn mesure_du_chaos() {
     let n = std::env::var("CHAOS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
-    let (ms, hash, through) = storm(n, 400, true);
+    let power = std::env::var("FORCE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let seed = std::env::var("GRAINE").ok().and_then(|v| v.parse::<u64>().ok()).map_or(SEED, |g| g.wrapping_mul(SEED) | 1);
+    let (ms, hash, through) = tempest(n, 400, power, seed);
     eprintln!("chaos {n} corps : {ms:.2} ms/tick, empreinte {hash:016x}, traversées {through}");
 }
