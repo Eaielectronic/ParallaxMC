@@ -66,7 +66,7 @@ pub fn skip(op: u8, r: &mut Reader) -> Result<bool, String> {
         }
         42 => {
             r.i32()?;
-            r.u8()?;
+            r.bytes(6)?;
         }
         43 => {
             r.i32()?;
@@ -75,6 +75,9 @@ pub fn skip(op: u8, r: &mut Reader) -> Result<bool, String> {
         }
         44..=47 => {
             r.u8()?;
+        }
+        48 => {
+            r.bytes(32)?;
         }
         _ => return Ok(false),
     }

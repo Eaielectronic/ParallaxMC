@@ -72,6 +72,15 @@ public final class Colliders {
         Net.send(Net.handle(p), out);
     }
 
+    public static boolean touching(Rider v) {
+        for (boolean b : v.slotSpawned) {
+            if (b) {
+                return true;
+            }
+        }
+        return v.carrying;
+    }
+
     public void janitor(SimWorld sw) {
         if (sw.tick % 200 != 17 || e.lastTickNanos > 6_000_000L || sw.stepUs > 20_000) {
             return;
@@ -88,15 +97,15 @@ public final class Colliders {
             if (!VertexModule.of(e).seats.seated(p.getUniqueId())) {
                 DiagLog.line("RB tick=%d p=%s raison=rafraichissement-periodique", sw.tick, p.getName());
                 v.resetBoxes = true;
-                v.sweepAt = Bukkit.getCurrentTick() + 1;
             }
         }
     }
 
+    private static final double LEAP = 7.0;
+
     public void colliders(SimWorld sw, Rider v, Player p, List<double[]> changes) {
-        boolean sweep = v.sweepAt >= 0 && Bukkit.getCurrentTick() >= v.sweepAt;
+        boolean sweep = sw.resynced.contains(p.getEntityId());
         if (sweep) {
-            v.sweepAt = -1;
             boolean[] touched = new boolean[v.vehicle.length];
             if (changes != null) {
                 for (double[] c : changes) {
@@ -133,12 +142,17 @@ public final class Colliders {
             double vx = c[3] - e.riderOffsetX * size;
             double vy = c[4] - e.riderOffset * size;
             double vz = c[5];
+            Vec3 at = new Vec3(vx, vy, vz);
+            if (v.slotSpawned[i] && v.slotAt[i].distanceToSqr(at) > LEAP * LEAP) {
+                park(v, i, p, v.s.out);
+            }
             v.slotBody[i] = 1;
             v.slotSize[i] = size;
+            v.slotAt[i] = at;
             if (!v.slotSpawned[i]) {
                 v.s.out.add(Net.spawn(v.vehicle[i], Kinds.ITEM_DISPLAY, vx, vy, vz));
                 v.slotCodec[i] = new VecDeltaCodec();
-                v.slotCodec[i].setBase(new Vec3(vx, vy, vz));
+                v.slotCodec[i].setBase(at);
                 v.s.out.add(Net.spawn(v.shulker[i], Kinds.SHULKER, vx, vy, vz));
                 v.s.out.add(Net.data(v.shulker[i], Net.shulker()));
                 v.s.out.add(Net.passengers(v.vehicle[i], v.shulker[i]));
@@ -146,7 +160,6 @@ public final class Colliders {
                 v.gotSize[i] = 1f;
             } else {
                 VecDeltaCodec cd = v.slotCodec[i];
-                Vec3 at = new Vec3(vx, vy, vz);
                 boolean absolute = sweep || v.gotSize[i] != size;
                 boolean still = !absolute && cd != null && cd.encodeX(at) == 0 && cd.encodeY(at) == 0 && cd.encodeZ(at) == 0;
                 Packet<ClientGamePacketListener> m = absolute || cd == null || still ? null : Net.move(cd, v.vehicle[i], at);
@@ -438,6 +451,7 @@ public final class Colliders {
             v.carrier = (int) c[0];
             v.carriedTicks++;
             ServerPlayer sp = Net.handle(p);
+            Knock.settle(v, sp, c);
             sp.fallDistance = 0;
             if (e.aboveGround != null) {
                 e.aboveGround.set(sp.connection, 0);

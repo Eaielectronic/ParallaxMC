@@ -36,7 +36,7 @@ impl Vertex {
             let mut tested = false;
             if self.cfg.slide && p.carrier != -1 && p.flags & PF_SEATED == 0 && calm >= CALM_TICKS
                 && let Some(b) = world.bodies.get(&p.carrier) {
-                    let foot = p.foot();
+                    let foot = self.arrival(p);
                     let gap = CLEAR_GAP + 2.0 * DVec3::new(p.now.along().x, 0.0, p.now.along().z).length();
                     let q = self.poses.now(world, b).1;
                     let level = [Vec3::X, Vec3::Y, Vec3::Z].iter().any(|a| (q * *a).y.abs() >= SLIDE_LEVEL);
@@ -51,7 +51,7 @@ impl Vertex {
             let (hold, hold_v) = match world.bodies.get(&p.carrier) {
                 Some(b) if self.cfg.hold && p.now.steep == DVec3::ZERO && calm >= CALM_TICKS && grounded && p.flags & PF_SEATED == 0 && p.now.along().length() > HOLD_MOVING => {
                     let (bp, bq) = self.poses.now(world, b);
-                    let foot = p.foot();
+                    let foot = self.arrival(p);
                     let local = bq.inverse() * (foot - bp).as_vec3();
                     match p.hold {
                         Some((id, a)) if id == p.carrier => {

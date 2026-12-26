@@ -23,6 +23,7 @@ import com.parallaxmc.engine.physics.NativeLib;
 import com.parallaxmc.engine.physics.SimWorld;
 import com.parallaxmc.engine.physics.Wind;
 import com.parallaxmc.engine.player.Remote;
+import com.parallaxmc.engine.player.Intake;
 import com.parallaxmc.engine.player.Session;
 import com.parallaxmc.engine.player.Sessions;
 import com.parallaxmc.engine.player.Staff;
@@ -320,28 +321,6 @@ public final class Engine {
         return total;
     }
 
-    public void players(SimWorld sw) {
-        List<Player> ps = sw.world.getPlayers();
-        Cmd c = sw.cmd();
-        c.u8(Cmd.PLAYERS).u16(ps.size());
-        for (Player p : ps) {
-            Location l = p.getLocation();
-            int flags = vertex.flags(p, sessions.get(p));
-            c.i32(p.getEntityId()).f64(l.getX()).f64(l.getY()).f64(l.getZ()).u8(p.isOnGround() ? 1 : 0).u8(flags);
-        }
-        c.u8(Cmd.SLIDE).u8(slide ? 1 : 0);
-        c.u8(Cmd.GUARD).u8(guard ? 1 : 0);
-        c.u8(Cmd.HOLD).u8(hold ? 1 : 0);
-        c.u8(Cmd.STEEP).u8(steep ? 1 : 0);
-        for (Player p : ps) {
-            int lag = Math.max(1, Math.min(24, (int) Math.round(p.getPing() / 50.0) + 2));
-            c.u8(Cmd.PLAYER_LAG).i32(p.getEntityId()).u8(lag);
-            net.minecraft.world.entity.player.Input in = Net.handle(p).getLastClientInput();
-            int keys = (in.forward() ? 1 : 0) | (in.backward() ? 2 : 0) | (in.left() ? 4 : 0) | (in.right() ? 8 : 0) | (in.sprint() || p.isSprinting() ? 16 : 0) | (in.shift() ? 32 : 0) | (in.jump() ? 64 : 0);
-            c.u8(Cmd.PLAYER_INPUT).i32(p.getEntityId()).f32(p.getLocation().getYaw()).u8(keys);
-        }
-    }
-
     public void tick() {
         Prof.tick();
         long t0 = System.nanoTime();
@@ -399,7 +378,7 @@ public final class Engine {
             long f = System.nanoTime();
             phase[3] += f - d;
             long q2 = Prof.t();
-            players(sw);
+            Intake.send(this, sw);
             Prof.add("inputs.players", q2);
             if (api != null) {
                 api.fire(TickPhase.BEFORE_PHYSICS, sw.world, sw.tick);
@@ -787,6 +766,7 @@ public final class Engine {
     public void shutdown() {
         render.shutdown();
         vertex.shutdown();
+        sessions.close();
         for (SimWorld sw : worlds.values()) {
             try {
                 sw.close();

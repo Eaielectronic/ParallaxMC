@@ -1,4 +1,4 @@
-use crate::contact::{self, Pill};
+use crate::contact::{self, Pill, Solid};
 use crate::prelude::*;
 
 const LOW: f64 = 0.65;
@@ -17,7 +17,7 @@ impl Vertex {
         for pid in pids {
             let p = &self.players[&pid];
             let carrier = p.carrier;
-            let moving = p.now.along().length_squared() > 1e-6;
+            let moving = (p.now.along() * DVec3::new(1.0, 0.0, 1.0)).length_squared() > 1e-6;
             if carrier == -1 || p.airborne || p.flags & PF_SEATED != 0 {
                 let p = self.players.get_mut(&pid).unwrap();
                 p.now.brace = DVec3::ZERO;
@@ -33,7 +33,7 @@ impl Vertex {
             let rel: DVec3 = p.u_hist.iter().rev().take(lag.saturating_sub(1)).copied().sum();
             let foot = p.foot() + rel;
             let Some(b) = world.bodies.get(&carrier) else { continue };
-            let solid = self.solid_of(world, b);
+            let solid = Solid { frame: self.shown(world, b), ..self.solid_of(world, b) };
             let ok = match (0..=GAP_STEPS).map(|k| chest(GAP - GAP_STEP * k as f64)).find(|c| !solid.overlaps(*c, foot)) {
                 Some(body) => (contact::slide(&[solid], body, foot, free).0 - foot) * DVec3::new(1.0, 0.0, 1.0),
                 None => free,

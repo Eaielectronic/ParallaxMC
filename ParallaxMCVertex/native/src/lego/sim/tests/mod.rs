@@ -305,7 +305,7 @@ fn ride_seul() {
             up.push_back((c.pos.y, c.on_ground));
             let seen = if up.len() > l { up.pop_front().unwrap() } else { *up.front().unwrap() };
             let before = std::mem::replace(&mut last_y, seen.0);
-            let o = ride.step(Seen { y: seen.0, on_ground: seen.1, vy: seen.0 - before, fresh: true }, Some(Carried { body: 1, d: DVec3::new(0.0, v, 0.0), airborne: false }), None, Some(crate::lego::player::Support { top: h, under: Some(h) }), 2 * l + 1);
+            let o = ride.step(Seen { y: seen.0, on_ground: seen.1, vy: seen.0 - before, fresh: true, placing: false, paced: false, owed: 0 }, Some(Carried { body: 1, d: DVec3::new(0.0, v, 0.0), airborne: false }), None, Some(crate::lego::player::Support { top: h, under: Some(h) }), 2 * l + 1);
             down.push_back((h, o));
             if down.len() > l {
                 let (hh, o) = down.pop_front().unwrap();
@@ -644,7 +644,7 @@ fn ride_ignore_pic_de_surface() {
     use crate::lego::player::Support;
     use crate::lego::ride::{Carried, Ride, Seen};
     use rapier3d::glamx::DVec3;
-    let seen = Seen { y: 10.0, on_ground: true, vy: 0.0, fresh: true };
+    let seen = Seen { y: 10.0, on_ground: true, vy: 0.0, fresh: true, placing: false, paced: false, owed: 0 };
     let carry = Some(Carried { body: 1, d: DVec3::new(0.05, 0.0, 0.0), airborne: false });
     let floor = |top: f64| Some(Support { top, under: Some(top) });
     let mut ride = Ride::default();

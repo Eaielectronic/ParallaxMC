@@ -11,6 +11,7 @@ pub const RESERVED: u8 = 2;
 pub const EXPOSED: u8 = 4;
 pub const SOFT: u8 = 8;
 pub const FILL: u8 = 16;
+pub const FACING: u8 = 32;
 pub const BLOCK: i32 = 4;
 pub const ALIGN: i32 = 4;
 pub const MARGIN_NEW: f64 = 0.02;

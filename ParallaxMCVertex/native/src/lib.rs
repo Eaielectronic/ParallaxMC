@@ -4,6 +4,7 @@ mod boxes;
 mod brace;
 mod calm;
 mod carry;
+mod clock;
 mod contact;
 mod ground;
 mod keeper;
@@ -34,7 +35,9 @@ pub const OUT_PUSH: u8 = 7;
 pub const OUT_RIDE: u8 = 13;
 pub const OUT_BOX_SYNC: u8 = 14;
 pub const OUT_SETBACK: u8 = 16;
+pub const HAND_OVER: u8 = 48;
 
+const BEATS_UNKNOWN: u8 = 255;
 const STALE_MAX: usize = 3;
 const ARRIVE_SPARE: usize = 6;
 const TELEPORT_JUMP: f64 = 6.0;
@@ -126,16 +129,24 @@ impl Vertex {
             unheard: 0,
             drift: 0.0,
             hold: None,
+            confirmed: false,
+            beats: None,
+            clock: Default::default(),
+            owed: 0,
+            climb: None,
         });
+        let waiting = flags & PF_WAIT != 0 || p.keeper.setback.is_some();
+        p.confirmed = p.keeper.waiting.is_some() && !waiting;
         let pos = match p.keeper.waiting {
-            Some((body, at)) if flags & PF_WAIT != 0 => self.poses.frame(world, body).map_or(at, |f| f.world(at)),
+            Some((body, at)) if waiting => world.bodies.get(&body).map_or(at, |b| self.poses.shown(world, b, self.cfg.box_lag).world(at)),
             _ => {
                 p.keeper.waiting = None;
                 pos
             }
         };
-        let v = pos - p.pos;
-        let teleported = flags & PF_ARRIVE != 0 || DVec3::new(v.x, 0.0, v.z).length() > TELEPORT_JUMP || v.y.abs() > TELEPORT_JUMP;
+        let arriving = flags & PF_ARRIVE != 0;
+        let v = if p.confirmed && !arriving { p.trail.back().copied().unwrap_or_default() } else { p.pace(pos - p.pos) };
+        let teleported = arriving || DVec3::new(v.x, 0.0, v.z).length() > TELEPORT_JUMP || v.y.abs() > TELEPORT_JUMP;
         p.vel = if teleported { DVec3::ZERO } else { v };
         if teleported {
             p.keeper = crate::keeper::Keeper::default();
@@ -146,7 +157,7 @@ impl Vertex {
         while p.vel_hist.len() > 16 {
             p.vel_hist.pop_front();
         }
-        p.stale = if platform_moving && v.length_squared() < 1e-12 { (p.stale + 1).min(STALE_MAX) } else { 0 };
+        p.stale = if p.beats.is_none() && platform_moving && v.length_squared() < 1e-12 { (p.stale + 1).min(STALE_MAX) } else { 0 };
         let h = DVec3::new(p.vel.x, 0.0, p.vel.z);
         let hs = DVec3::new(p.vel_s.x, 0.0, p.vel_s.z);
         let mut blend = if teleported { DVec3::ZERO } else if h.length_squared() < 1e-10 { hs * 0.6 } else { hs * 0.5 + h * 0.5 };
@@ -156,7 +167,7 @@ impl Vertex {
         if blend.length_squared() < 1e-8 {
             blend = DVec3::ZERO;
         }
-        let heard = teleported || on_ground || v.length_squared() > 0.0;
+        let heard = teleported || p.beats.is_some() || on_ground || v.length_squared() > 0.0;
         let vy = if heard { v.y / (p.unheard + 1) as f64 } else { p.vel_s.y };
         p.unheard = if heard { 0 } else { (p.unheard + 1).min(UNHEARD_MAX) };
         p.vel_s = DVec3::new(blend.x, if teleported { 0.0 } else { vy }, blend.z);
@@ -250,8 +261,14 @@ impl Layer for Vertex {
             42 => {
                 let pid = r.i32()?;
                 let lag = r.u8()? as usize;
+                let beats = r.u8()?;
+                let climb = r.f32()? as f64;
                 if let Some(p) = self.players.get_mut(&pid) {
-                    p.lag = lag.clamp(1, 24);
+                    p.beats = (beats != BEATS_UNKNOWN).then_some(beats);
+                    let lag = lag.clamp(1, 24);
+                    p.climb = p.beats.and(climb.is_finite().then_some(climb));
+                    p.owed = p.clock.owed(world.tick, lag, p.beats);
+                    p.lag = (lag as i64 + p.owed) as usize;
                 }
             }
             43 => {
@@ -267,6 +284,12 @@ impl Layer for Vertex {
             45 => self.cfg.guard = r.u8()? != 0,
             46 => self.cfg.hold = r.u8()? != 0,
             47 => self.cfg.steep = r.u8()? != 0,
+            HAND_OVER => {
+                let pid = r.i32()?;
+                let body = r.i32()?;
+                let spot = DVec3::new(r.f64()?, r.f64()?, r.f64()?);
+                self.hand_over(world, pid, body, spot);
+            }
             _ => return Ok(false),
         }
         Ok(true)

@@ -20,6 +20,17 @@ pub type Motion = Box<dyn Fn(u32) -> ([f32; 3], [f32; 3])>;
 pub type Driver = Box<dyn Fn(u32, &Sim) -> (Input, f64)>;
 type Change = (usize, Option<(DVec3, f32)>);
 type Spot = (i64, i64, i64, i64);
+type Batch = (Vec<Change>, Vec<Act>, Vec<Spot>, u32);
+
+#[derive(Clone, Copy)]
+struct Heard {
+    pos: DVec3,
+    ground: bool,
+    confirmed: u32,
+    ack: Option<u32>,
+    ticked: u32,
+    climb: f64,
+}
 
 fn spot(p: &DVec3, z: f32) -> Spot {
     ((p.x * 1e4).round() as i64, (p.y * 1e4).round() as i64, (p.z * 1e4).round() as i64, (z * 64.0) as i64)
@@ -28,7 +39,7 @@ fn spot(p: &DVec3, z: f32) -> Spot {
 #[derive(Clone, Copy, Debug)]
 enum Act {
     Shift(DVec3),
-    Setback(DVec3),
+    Setback(DVec3, DVec3),
     Push(DVec3),
     Gravity(f64),
     Slide(bool),
@@ -43,15 +54,17 @@ pub struct Link {
     pub lag_error: i32,
     pub burst: u32,
     pub up_burst: u32,
+    pub hitch: u32,
+    pub beats: bool,
 }
 
 impl Link {
     pub fn direct(latency: usize) -> Link {
-        Link { latency, pipe: 0, vehicle_lag: false, janitor: 0, lag_error: 0, burst: 0, up_burst: 0 }
+        Link { latency, pipe: 0, vehicle_lag: false, janitor: 0, lag_error: 0, burst: 0, up_burst: 0, hitch: 0, beats: false }
     }
 
     pub fn server(latency: usize) -> Link {
-        Link { latency, pipe: std::env::var("LEGO_PIPE").ok().and_then(|v| v.parse().ok()).unwrap_or(1), vehicle_lag: std::env::var("LEGO_VLAG").map_or(true, |v| v != "0"), janitor: 600, lag_error: 0, burst: 0, up_burst: 0 }
+        Link { latency, pipe: std::env::var("LEGO_PIPE").ok().and_then(|v| v.parse().ok()).unwrap_or(1), vehicle_lag: std::env::var("LEGO_VLAG").map_or(true, |v| v != "0"), janitor: 600, lag_error: 0, burst: 0, up_burst: 0, hitch: 0, beats: false }
     }
 
     fn lag(&self) -> usize {
@@ -146,14 +159,19 @@ pub struct Sim {
     motion: Option<Motion>,
     java: Java,
     shulkers: Vec<Option<Shulker>>,
-    up: VecDeque<(DVec3, bool, u32)>,
-    up_last: Option<(DVec3, bool, u32)>,
+    up: VecDeque<Heard>,
+    up_last: Option<Heard>,
+    ack: Option<u32>,
+    ticked: u32,
+    climb: f64,
+    told: u32,
     setbacks: u32,
+    handed: u32,
     confirmed: u32,
     placed: DVec3,
     keys_up: VecDeque<(f32, u8)>,
     native: VecDeque<(Vec<Change>, Vec<Act>, bool, Vec<Spot>)>,
-    down: VecDeque<(Vec<Change>, Vec<Act>, Vec<Spot>)>,
+    down: VecDeque<Batch>,
     pub ghosts: usize,
     pending: Writer,
     oracle: bool,
@@ -162,6 +180,10 @@ pub struct Sim {
     frames: VecDeque<Frame>,
     started: u32,
     inside: std::collections::HashSet<usize>,
+}
+
+fn triple(rd: &mut Reader) -> DVec3 {
+    DVec3::new(rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap())
 }
 
 fn records(buf: &[u8]) -> Vec<(u8, Vec<u8>)> {
@@ -247,7 +269,12 @@ impl Sim {
             shulkers: Vec::new(),
             up: VecDeque::new(),
             up_last: None,
+            ack: None,
+            ticked: 0,
+            climb: 0.0,
+            told: 0,
             setbacks: 0,
+            handed: 0,
             confirmed: 0,
             placed: DVec3::ZERO,
             keys_up: VecDeque::new(),
@@ -277,7 +304,7 @@ impl Sim {
     }
 
     pub fn frame(&self) -> Frame {
-        let delay = self.link.latency + self.link.pipe;
+        let delay = self.link.latency + self.link.pipe + self.link.vehicle_lag as usize;
         if delay == 0 || self.frames.is_empty() {
             return self.now();
         }
@@ -334,11 +361,10 @@ impl Sim {
                     }
                 }
             }
-            if hit {
-                best = m;
-            } else {
+            if !hit {
                 break;
             }
+            best = m;
         }
         best
     }
@@ -357,7 +383,8 @@ impl Sim {
         if self.link.janitor > 0 && self.tick > 0 && self.tick.is_multiple_of(self.link.janitor) {
             self.java.reset_due = true;
         }
-        self.up.push_back((self.client.pos, self.client.on_ground, self.confirmed));
+        let last = Heard { pos: self.client.pos, ground: self.client.on_ground, confirmed: self.confirmed, ack: self.ack, ticked: self.ticked, climb: self.climb };
+        self.up.push_back(last);
         let held = self.link.up_burst > 0 && self.tick % self.link.up_burst == 1;
         if !held {
             while self.up.len() > self.link.latency {
@@ -367,7 +394,7 @@ impl Sim {
                 self.up_last = self.up.front().copied();
             }
         }
-        let (mut seen, mut ground, confirmed) = self.up_last.unwrap_or((self.client.pos, self.client.on_ground, self.confirmed));
+        let Heard { pos: mut seen, mut ground, confirmed, ack, ticked, climb } = self.up_last.unwrap_or(last);
         let mut flags = std::mem::take(&mut self.flags);
         if confirmed < self.setbacks {
             seen = self.placed;
@@ -377,33 +404,26 @@ impl Sim {
         if std::mem::take(&mut self.java.reset_due) {
             flags |= RESET;
         }
+        let (lag, beats) = match ack.filter(|_| self.link.beats) {
+            Some(a) => ((self.tick - a) as u8, (ticked - self.told) as u8),
+            None => (self.lag as u8, crate::BEATS_UNKNOWN),
+        };
+        self.told = ticked;
+        w.u8(42);
+        w.i32(PID);
+        w.buf.extend([lag, beats]);
+        w.f32(climb as f32);
         w.u8(11);
         w.u16(1);
         w.i32(PID);
-        w.f64(seen.x);
-        w.f64(seen.y);
-        w.f64(seen.z);
+        for v in seen.to_array() {
+            w.f64(v);
+        }
         w.u8(ground as u8);
         w.u8(flags);
-        w.u8(42);
-        w.i32(PID);
-        w.u8(self.lag as u8);
         let mut keys = 0u8;
-        if input.forward > 0.0 {
-            keys |= crate::KEY_FORWARD;
-        } else if input.forward < 0.0 {
-            keys |= crate::KEY_BACK;
-        }
-        if input.strafe > 0.0 {
-            keys |= crate::KEY_LEFT;
-        } else if input.strafe < 0.0 {
-            keys |= crate::KEY_RIGHT;
-        }
-        if input.sprint {
-            keys |= crate::KEY_SPRINT;
-        }
-        if input.jump {
-            keys |= crate::KEY_JUMP;
+        for (held, key) in [(input.forward > 0.0, crate::KEY_FORWARD), (input.forward < 0.0, crate::KEY_BACK), (input.strafe > 0.0, crate::KEY_LEFT), (input.strafe < 0.0, crate::KEY_RIGHT), (input.sprint, crate::KEY_SPRINT), (input.jump, crate::KEY_JUMP)] {
+            keys |= if held { key } else { 0 };
         }
         self.keys_up.push_back((self.client.yaw as f32, keys));
         let (yaw, k) = if self.keys_up.len() > self.link.latency { self.keys_up.pop_front().unwrap() } else { *self.keys_up.front().unwrap() };
@@ -426,7 +446,7 @@ impl Sim {
         while self.native.len() > self.link.pipe {
             let (mut ch, acts, synced, truth) = self.native.pop_front().unwrap();
             self.java.sweep(&mut ch, synced);
-            self.down.push_back((ch, acts, truth));
+            self.down.push_back((ch, acts, truth, self.tick - self.link.pipe as u32));
         }
         let mut churn = 0;
         let mut applied = String::new();
@@ -435,9 +455,11 @@ impl Sim {
         let mut truth: Option<Vec<Spot>> = None;
         let before = self.shulkers.clone();
         let pos0 = self.client.pos;
-        let hold = self.link.burst > 0 && self.tick.is_multiple_of(self.link.burst);
+        let turns = if warm || self.link.hitch == 0 { 1 } else { [1, 0, 2].get((self.tick % self.link.hitch) as usize).copied().unwrap_or(1) };
+        let hold = turns == 0 || self.link.burst > 0 && self.tick.is_multiple_of(self.link.burst);
         while !hold && self.down.len() > self.link.latency {
-            let (ch, acts, t) = self.down.pop_front().unwrap();
+            let (ch, acts, t, step) = self.down.pop_front().unwrap();
+            self.ack = Some(step);
             truth = Some(t);
             for a in acts.iter() {
                 applied.push_str(&format!("{:?} ", a));
@@ -462,7 +484,7 @@ impl Sim {
                 };
             }
             for a in acts {
-                if warm && !matches!(a, Act::Setback(_)) {
+                if warm && !matches!(a, Act::Setback(..)) {
                     continue;
                 }
                 match a {
@@ -470,9 +492,9 @@ impl Sim {
                         self.client.pos += d;
                         jump = jump.max(d.length());
                     }
-                    Act::Setback(at) => {
+                    Act::Setback(at, speed) => {
                         self.client.pos = at;
-                        self.client.vel = DVec3::ZERO;
+                        self.client.vel = speed;
                         self.confirmed += 1;
                     }
                     Act::Push(v) => self.client.vel += v,
@@ -548,13 +570,19 @@ impl Sim {
             if std::env::var_os("LEGO_MC").is_some() {
                 println!("  tick {} pos {:.4?} vel {:.4?}", self.tick, self.client.pos, self.client.vel);
             }
-            self.client.tick(&input, &self.boxes)
+            self.ticked += turns;
+            (0..turns).fold(super::mc::Moved::default(), |_, turn| {
+                if turn > 0 && !self.oracle {
+                    self.settle_boxes(&moved_slots);
+                    self.boxes = self.shulker_boxes();
+                }
+                let from = self.client.pos.y;
+                let moved = self.client.tick(&input, &self.boxes);
+                self.climb = self.client.pos.y - from;
+                moved
+            })
         };
-        for slot in moved_slots {
-            if let Some(sh) = self.shulkers[slot].as_mut() {
-                sh.at = sh.vehicle;
-            }
-        }
+        self.settle_boxes(&moved_slots);
         if self.link.vehicle_lag && !self.oracle {
             self.boxes = self.shulker_boxes();
         }
@@ -595,6 +623,14 @@ impl Sim {
         s
     }
 
+    fn settle_boxes(&mut self, moved: &[usize]) {
+        for slot in moved {
+            if let Some(sh) = self.shulkers[*slot].as_mut() {
+                sh.at = sh.vehicle;
+            }
+        }
+    }
+
     fn shulker_boxes(&self) -> Vec<Aabb> {
         self.shulkers.iter().flatten().map(|s| Aabb::cube(s.at, s.size as f64)).collect()
     }
@@ -610,23 +646,18 @@ impl Sim {
                     if rd.i32().unwrap() != PID {
                         continue;
                     }
-                    let slot = rd.u16().unwrap() as usize;
-                    let on = rd.u8().unwrap();
-                    let p = DVec3::new(rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap());
+                    let (slot, on) = (rd.u16().unwrap() as usize, rd.u8().unwrap());
+                    let p = triple(&mut rd);
                     let s = rd.f32().unwrap();
                     changes.push((slot, if on == 1 { Some((p, s)) } else { None }));
                 }
-                OUT_BOX_SYNC => {
-                    if rd.i32().unwrap() == PID {
-                        synced = true;
-                    }
-                }
+                OUT_BOX_SYNC => synced |= rd.i32().unwrap() == PID,
                 OUT_RIDE => {
                     if rd.i32().unwrap() != PID {
                         continue;
                     }
-                    let sh = DVec3::new(rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap());
-                    let pu = DVec3::new(rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap());
+                    let sh = triple(&mut rd);
+                    let pu = triple(&mut rd);
                     let g = rd.f64().unwrap();
                     let slide = rd.u8().unwrap() != 0;
                     if self.java.slide_sent != slide {
@@ -648,17 +679,19 @@ impl Sim {
                     if rd.i32().unwrap() != PID {
                         continue;
                     }
-                    let at = DVec3::new(rd.f64().unwrap(), rd.f64().unwrap(), rd.f64().unwrap());
+                    let at = triple(&mut rd);
+                    rd.i32().unwrap();
+                    triple(&mut rd);
+                    let speed = triple(&mut rd);
                     self.placed = at;
                     self.setbacks += 1;
-                    ride.push(Act::Setback(at));
+                    ride.push(Act::Setback(at, speed));
                 }
                 _ => {}
             }
         }
         let quiet = ride.is_empty();
-        if quiet && self.java.slide_sent {
-            self.java.slide_sent = false;
+        if quiet && std::mem::take(&mut self.java.slide_sent) {
             ride.push(Act::Slide(false));
         }
         if quiet && (self.java.gravity_sent - 0.08).abs() > 1e-9 {
@@ -679,7 +712,25 @@ impl Sim {
     }
 
     pub fn setbacks(&self) -> u32 {
-        self.setbacks
+        self.setbacks.saturating_sub(self.handed)
+    }
+
+    pub fn hitched(&self) -> bool {
+        self.link.hitch > 0 && (1..3).contains(&(self.log.last().map_or(0, |s| s.tick) % self.link.hitch))
+    }
+
+    pub fn settled(&self) -> bool {
+        self.setbacks >= self.handed && self.confirmed == self.setbacks
+    }
+
+    pub fn hand_over(&mut self, spot: DVec3) {
+        self.pending.u8(crate::HAND_OVER);
+        self.pending.i32(PID);
+        self.pending.i32(BODY);
+        for v in spot.to_array() {
+            self.pending.f64(v);
+        }
+        self.handed += 1;
     }
 
     pub fn run(&mut self, ticks: u32, driver: &Driver) {

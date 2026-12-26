@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import org.bukkit.Bukkit;
 
 public final class Rider implements Session.Part {
@@ -21,11 +22,15 @@ public final class Rider implements Session.Part {
     public boolean[] slotSpawned;
     public int[] slotBody;
     public float[] slotSize;
+    public Vec3[] slotAt;
     public float[] gotSize;
     public VecDeltaCodec[] slotCodec = new VecDeltaCodec[0];
     public boolean resetBoxes;
     public boolean arrived;
     public boolean carrying;
+    public boolean moving;
+    public boolean knocked;
+    public boolean handed;
     public int carrier = -1;
     public double prevDx;
     public double prevDz;
@@ -46,7 +51,6 @@ public final class Rider implements Session.Part {
     public final Map<Structure, LongOpenHashSet> pocketsFrom = new IdentityHashMap<>();
     public long carriedTicks;
     public int hoverUntil = -1;
-    public int sweepAt = -1;
 
     private Rider(Session s, int slots) {
         this.s = s;
@@ -72,6 +76,7 @@ public final class Rider implements Session.Part {
         slotSpawned = new boolean[k];
         slotBody = new int[k];
         slotSize = new float[k];
+        slotAt = new Vec3[k];
         gotSize = new float[k];
         slotCodec = new VecDeltaCodec[k];
         for (int i = 0; i < k; i++) {

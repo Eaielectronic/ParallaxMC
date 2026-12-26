@@ -1,6 +1,6 @@
 use rapier3d::glamx::{DVec3, IVec3};
 
-use super::pack::{Cube, View};
+use super::pack::{BEHIND, Cube, View};
 
 pub const STEP: f64 = 0.6;
 pub const AIR_KEEP: f64 = 0.25;
@@ -17,6 +17,12 @@ pub type Key = (i32, IVec3);
 pub struct Support {
     pub top: f64,
     pub under: Option<f64>,
+}
+
+impl Support {
+    pub fn down(self, by: f64) -> Support {
+        Support { top: self.top - by, under: self.under.map(|u| u - by) }
+    }
 }
 pub type Placed = (DVec3, f32);
 
@@ -85,8 +91,17 @@ pub fn offer(cubes: &[Cube], view: &View, me: &Body, body: i32, lean: bool, held
                 continue;
             }
         }
-        let rank = if c.key.y <= -1000 && c.key.y > -1010 { -1.0 } else { view.rank(lo, hi) + c.size * 1e-3 };
+        let rank = if c.key.y <= -1000 && c.key.y > -1010 { -1.0 } else { urgency(view.rank(lo, hi), c.kind) + c.size * 1e-3 };
         out.push(Cand { rank, key: (body, c.key), pos: DVec3::new((lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5), size: c.size as f32 });
+    }
+}
+
+const DETOUR: f64 = 9.0;
+
+fn urgency(rank: f64, kind: u8) -> f64 {
+    match kind {
+        BEHIND => rank + DETOUR,
+        _ => rank,
     }
 }
 
@@ -298,11 +313,7 @@ impl Slots {
                 (Some(a), Some(b)) => a.0.distance_squared(b.0) > 1e-8 || a.1 != b.1,
                 _ => true,
             };
-            let lagged = match (self.sent[s], self.want[s]) {
-                (Some(a), Some(b)) if changed && self.lag => Some((a.0, b.1)),
-                (_, w) => w,
-            };
-            self.shown[s] = self.keys[s].zip(lagged);
+            self.shown[s] = self.keys[s].zip(self.want[s]);
             if changed {
                 self.sent[s] = self.want[s];
                 changes.push((s, self.want[s]));

@@ -77,6 +77,8 @@ fn vertex_commands(w: &mut Writer) {
     w.u8(42);
     w.i32(7);
     w.u8(4);
+    w.u8(255);
+    w.f32(f32::NAN);
     w.u8(43);
     w.i32(7);
     w.f32(90.0);
@@ -84,6 +86,12 @@ fn vertex_commands(w: &mut Writer) {
     for op in 44..=47u8 {
         w.u8(op);
         w.u8(1);
+    }
+    w.u8(48);
+    w.i32(7);
+    w.i32(1);
+    for _ in 0..3 {
+        w.f64(0.5);
     }
 }
 

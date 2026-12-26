@@ -35,6 +35,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerInputEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.player.PlayerVelocityEvent;
 import org.bukkit.plugin.Plugin;
 
 public final class VertexModule implements VertexHooks {
@@ -70,6 +71,11 @@ public final class VertexModule implements VertexHooks {
                 m.seats.stand(t.getPlayer(), false);
                 m.rider(t.getPlayer()).arrived = true;
                 m.arrival(t.getPlayer(), t.getTo());
+            }
+        }, owner, true);
+        Bukkit.getPluginManager().registerEvent(PlayerVelocityEvent.class, l, EventPriority.HIGHEST, (li, ev) -> {
+            if (ev instanceof PlayerVelocityEvent t && !t.isCancelled()) {
+                Knock.relative(t, m.peek(t.getPlayer()));
             }
         }, owner, true);
         Bukkit.getPluginManager().registerEvent(PlayerInputEvent.class, l, EventPriority.MONITOR, (li, ev) -> {
@@ -214,10 +220,18 @@ public final class VertexModule implements VertexHooks {
         Prof.add("render.player_pockets", q);
         q = Prof.t();
         SimWorld.Setback back = sw.setbacks.get(p.getEntityId());
-        if (back != null && !deck.recover(sw, p, back)) {
-            Net.setback(Net.handle(p), back.at()[0], back.at()[1], back.at()[2]);
+        boolean handed = back != null && v.handed;
+        v.handed &= !handed;
+        if (back != null && (handed || !deck.recover(sw, p, back))) {
+            Net.setback(Net.handle(p), back.at(), back.speed());
+            s.echo.placed();
         }
         colliders.carry(sw, v, p, sw.carry.get(p.getEntityId()), sw.rides.get(p.getEntityId()));
+        if (seats.seated(p.getUniqueId()) || Colliders.touching(v)) {
+            s.echo.next(Net.handle(p), s.out);
+        } else {
+            s.echo.rest();
+        }
         Prof.add("render.carry", q);
     }
 
@@ -237,7 +251,7 @@ public final class VertexModule implements VertexHooks {
             flags |= 4;
             r.resetBoxes = false;
         }
-        if (Net.awaitingConfirmation(Net.handle(p))) {
+        if (Net.awaitingConfirmation(Net.handle(p)) || s != null && s.echo.waiting(Net.handle(p))) {
             flags |= 32;
         }
         if (p.getGameMode() == org.bukkit.GameMode.SPECTATOR || p.isInsideVehicle() || p.isDead()) {

@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 
-use rapier3d::glamx::{IVec3, Vec3};
+use rapier3d::glamx::{DVec3, IVec3, Vec3};
 use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::parry::query::{ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher};
 use rapier3d::prelude::Pose;
 
+use crate::body::{KIND_DYNAMIC, KIND_FIXED, KIND_KINEMATIC};
 use crate::proto::{Reader, Writer};
 use crate::terrain::{index, AIR, SLAB_LOW, SOLID};
 use crate::tests::{material, records, Engine};
@@ -15,6 +16,7 @@ use crate::world::{OUT_BODY_POSE, OUT_SECTION_REQ};
 
 const HALF: i32 = 24;
 const WALL: i32 = 8;
+const DECK: i32 = 5;
 
 const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
@@ -59,10 +61,23 @@ fn arena(e: &Engine, w: &mut Writer, floor: u8) {
     }
 }
 
+fn void(e: &Engine, w: &mut Writer) {
+    for (_, data) in records(&e.out.buf).into_iter().filter(|(kind, _)| *kind == OUT_SECTION_REQ) {
+        w.u8(9);
+        w.buf.extend_from_slice(&data[..12]);
+        w.u8(0);
+        w.u8(AIR);
+    }
+}
+
 fn body(w: &mut Writer, id: i32, at: [f64; 3], cells: &[[i16; 3]], mat: u16) {
+    typed(w, id, KIND_DYNAMIC, at, cells, mat);
+}
+
+fn typed(w: &mut Writer, id: i32, kind: u8, at: [f64; 3], cells: &[[i16; 3]], mat: u16) {
     w.u8(3);
     w.i32(id);
-    w.u8(0);
+    w.u8(kind);
     w.u8(0);
     for v in at {
         w.f64(v);
@@ -83,6 +98,53 @@ fn cuboid(x: i16, y: i16, z: i16) -> Vec<[i16; 3]> {
     (0..y).flat_map(|b| (0..z).flat_map(move |c| (0..x).map(move |a| [a, b, c]))).collect()
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Floor {
+    Ground,
+    Fixed,
+    Carried,
+    Flying,
+}
+
+fn basin() -> Vec<[i16; 3]> {
+    let (h, top) = (HALF as i16, WALL as i16);
+    (-1..top).flat_map(|y| (-h..=h).flat_map(move |z| (-h..=h).map(move |x| [x, y, z]))).filter(|c| c[1] == -1 || c[0].abs().max(c[2].abs()) == h).collect()
+}
+
+fn launch(w: &mut Writer, floor: Floor) {
+    let kind = match floor {
+        Floor::Ground => return,
+        Floor::Fixed => KIND_FIXED,
+        Floor::Carried => KIND_KINEMATIC,
+        Floor::Flying => KIND_DYNAMIC,
+    };
+    typed(w, DECK, kind, [0.0, 0.0, 0.0], &basin(), 3);
+    if floor == Floor::Flying {
+        w.u8(13);
+        w.i32(DECK);
+        w.f32(0.0);
+    }
+}
+
+fn steer(w: &mut Writer, floor: Floor, t: u32) {
+    if matches!(floor, Floor::Ground | Floor::Fixed) || t < 60 || floor == Floor::Flying && t % 40 != 20 {
+        return;
+    }
+    let turn = t as f32 / 40.0;
+    w.u8(6);
+    w.i32(DECK);
+    for v in [3.0 * turn.cos(), 2.5 * (turn * 0.7).sin(), 3.0 * turn.sin(), 0.02 * turn.sin(), 0.08, 0.02 * turn.cos()] {
+        w.f32(v);
+    }
+}
+
+fn aboard(e: &Engine, at: DVec3) -> DVec3 {
+    e.world.bodies.get(&DECK).map_or(at, |b| {
+        let (pos, rot) = e.world.body_world_pose(b);
+        (rot.inverse() * (at - pos).as_vec3() + b.proto.com).as_dvec3()
+    })
+}
+
 fn shapes() -> Vec<Vec<[i16; 3]>> {
     vec![
         cuboid(2, 2, 2),
@@ -99,16 +161,18 @@ fn shapes() -> Vec<Vec<[i16; 3]>> {
 }
 
 pub(crate) fn storm(count: i32, ticks: u32, blasts: bool) -> (f64, u64, usize) {
-    tempest(count, ticks, if blasts { 1.0 } else { 0.0 }, SEED)
+    tempest(count, ticks, if blasts { 1.0 } else { 0.0 }, SEED, Floor::Ground)
 }
 
-fn tempest(count: i32, ticks: u32, power: f32, seed: u64) -> (f64, u64, usize) {
+fn tempest(count: i32, ticks: u32, power: f32, seed: u64, floor: Floor) -> (f64, u64, usize) {
     let mut e = Engine::new();
     let mut w = Writer::default();
     let mut dice = Dice(seed);
     material(&mut w, 1, 600.0);
     material(&mut w, 2, 2400.0);
+    material(&mut w, 3, 7800.0);
     let kinds = shapes();
+    launch(&mut w, floor);
     for i in 0..count {
         let at = [-20.0 + (i % 6) as f64 * 7.0, 1.0 + (i / 36) as f64 * 7.0, -20.0 + (i / 6 % 6) as f64 * 7.0];
         body(&mut w, 10 + i, at, &kinds[dice.next(kinds.len() as u64) as usize], 1 + (i % 2) as u16);
@@ -125,6 +189,7 @@ fn tempest(count: i32, ticks: u32, power: f32, seed: u64) -> (f64, u64, usize) {
         }
         w.u8(1);
         w.u8(0);
+        steer(&mut w, floor, t);
         if power > 0.0 && t > 60 && t % 40 == 0 {
             for _ in 0..count / 3 {
                 w.u8(6);
@@ -143,8 +208,8 @@ fn tempest(count: i32, ticks: u32, power: f32, seed: u64) -> (f64, u64, usize) {
             spent += at.elapsed().as_secs_f64();
         }
         w = Writer::default();
-        for (id, b) in e.world.bodies.iter() {
-            let at = e.world.body_world_pose(b).0;
+        for (id, b) in e.world.bodies.iter().filter(|(id, _)| **id != DECK) {
+            let at = aboard(&e, e.world.body_world_pose(b).0);
             let left = at.y < 0.0 || at.x.abs().max(at.z.abs()) > HALF as f64;
             if left && outside.insert(*id) && at.y < WALL as f64 {
                 through += 1;
@@ -155,7 +220,17 @@ fn tempest(count: i32, ticks: u32, power: f32, seed: u64) -> (f64, u64, usize) {
                 poses.insert(i32::from_le_bytes(data[..4].try_into().unwrap()), data);
             }
         }
-        arena(&e, &mut w, SOLID);
+        if floor == Floor::Ground {
+            arena(&e, &mut w, SOLID);
+        } else {
+            void(&e, &mut w);
+        }
+    }
+    if std::env::var("COUTS").is_ok() {
+        let total: f64 = e.world.prof.iter().map(|p| p.1 as f64).sum();
+        for (name, ns) in e.world.prof.iter().filter(|p| p.1 as f64 > total * 0.02) {
+            eprintln!("  {name} {:.1} %", *ns as f64 * 100.0 / total);
+        }
     }
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for b in poses.values().flatten() {
@@ -228,18 +303,29 @@ fn le_chaos_ne_traverse_ni_le_sol_ni_les_murs() {
 #[test]
 fn une_explosion_de_deux_cents_objets_ne_perce_pas_le_sol() {
     for seed in 1..4u64 {
-        assert_eq!(tempest(200, 130, 3.0, seed.wrapping_mul(SEED) | 1).2, 0, "tirage {seed}");
+        assert_eq!(tempest(200, 130, 3.0, seed.wrapping_mul(SEED) | 1, Floor::Ground).2, 0, "tirage {seed}");
+    }
+}
+
+#[test]
+fn une_explosion_ne_perce_pas_le_plancher_dune_structure() {
+    for floor in [Floor::Fixed, Floor::Carried, Floor::Flying] {
+        for seed in 1..3u64 {
+            assert_eq!(tempest(200, 130, 3.0, seed.wrapping_mul(SEED) | 1, floor).2, 0, "{floor:?}, tirage {seed}");
+        }
     }
 }
 
 #[test]
 fn un_bloc_ecrase_par_cinq_cents_tonnes_reste_sur_le_sol() {
-    for (floor, top) in [(SOLID, 0.0), (SLAB_LOW, -0.5)] {
+    for (floor, class, top) in [(Floor::Ground, SOLID, 0.0), (Floor::Ground, SLAB_LOW, -0.5), (Floor::Fixed, AIR, 0.0), (Floor::Flying, AIR, 0.0)] {
         for speed in [-5.0f32, -30.0, -80.0] {
             let mut e = Engine::new();
             let mut w = Writer::default();
             material(&mut w, 1, 600.0);
             material(&mut w, 2, 2400.0);
+            material(&mut w, 3, 7800.0);
+            launch(&mut w, floor);
             body(&mut w, 1, [0.0, 0.5, 0.0], &cuboid(1, 1, 1), 1);
             body(&mut w, 2, [-2.6, 9.0, -2.3], &cuboid(6, 6, 6), 2);
             for t in 0..160 {
@@ -268,9 +354,13 @@ fn un_bloc_ecrase_par_cinq_cents_tonnes_reste_sur_le_sol() {
                 }
                 e.step(&w.buf).unwrap();
                 w = Writer::default();
-                arena(&e, &mut w, floor);
-                let low = e.world.body_world_pose(&e.world.bodies[&1]).0.y - top;
-                assert!(low > 0.3, "vitesse {speed}, tick {t} : le bloc est à {low} du sol");
+                if floor == Floor::Ground {
+                    arena(&e, &mut w, class);
+                } else {
+                    void(&e, &mut w);
+                }
+                let low = aboard(&e, e.world.body_world_pose(&e.world.bodies[&1]).0).y - top;
+                assert!(low > 0.3, "{floor:?}, vitesse {speed}, tick {t} : le bloc est à {low} du sol");
             }
         }
     }
@@ -282,6 +372,12 @@ fn mesure_du_chaos() {
     let n = std::env::var("CHAOS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
     let power = std::env::var("FORCE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let seed = std::env::var("GRAINE").ok().and_then(|v| v.parse::<u64>().ok()).map_or(SEED, |g| g.wrapping_mul(SEED) | 1);
-    let (ms, hash, through) = tempest(n, 400, power, seed);
+    let floor = match std::env::var("SOL").as_deref() {
+        Ok("fixe") => Floor::Fixed,
+        Ok("porte") => Floor::Carried,
+        Ok("vole") => Floor::Flying,
+        _ => Floor::Ground,
+    };
+    let (ms, hash, through) = tempest(n, 400, power, seed, floor);
     eprintln!("chaos {n} corps : {ms:.2} ms/tick, empreinte {hash:016x}, traversées {through}");
 }

@@ -78,6 +78,11 @@ impl Poses {
         Some(crate::lego::Frame::new(p, q, b.proto.com))
     }
 
+    pub fn shown(&self, world: &World, b: &Body, late: bool) -> crate::lego::Frame {
+        let (p, q) = if late { self.was(world, b) } else { self.now(world, b) };
+        crate::lego::Frame::new(p, q, b.proto.com)
+    }
+
     pub fn moving(&self, b: &Body) -> bool {
         self.held.get(&b.id).is_none_or(|h| h.was != (h.origin, h.rot))
     }

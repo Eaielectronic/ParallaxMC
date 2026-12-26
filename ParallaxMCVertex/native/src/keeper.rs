@@ -8,16 +8,33 @@ const INSET: f64 = 0.2;
 const LOW: f64 = 0.2;
 const SIDE_MOVING: f64 = 0.1;
 const LOW_MOVING: f64 = 0.4;
+const RISE: f64 = 0.7;
 const SKIN: f64 = 1e-3;
 const OUT: f64 = 2.5;
 const NUDGE: f64 = 1.0;
 const SOLE: f64 = 0.02;
+const ROOM: f64 = 0.4;
+const ROOM_STEPS: i32 = 8;
+const ROOM_REACH: f64 = 0.2;
+const LEG: f64 = 0.25;
 
 #[derive(Clone, Debug, Default)]
 pub struct Keeper {
     spots: Vec<(i32, DVec3)>,
     pub waiting: Option<(i32, DVec3)>,
-    pub setback: Option<DVec3>,
+    pub setback: Option<Setback>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Setback {
+    pub from: DVec3,
+    pub speed: DVec3,
+}
+
+impl Setback {
+    fn to(at: DVec3, speed: DVec3) -> Setback {
+        Setback { from: at - speed, speed }
+    }
 }
 
 pub(crate) fn free_path(near: &[Solid], body: Pill, from: DVec3, to: DVec3) -> bool {
@@ -29,6 +46,16 @@ pub(crate) fn free_path(near: &[Solid], body: Pill, from: DVec3, to: DVec3) -> b
     let flat = DVec3::new(d.x, 0.0, d.z);
     let down = DVec3::new(0.0, d.y.min(0.0), 0.0);
     contact::first(near, body, from, up).is_none() && contact::first(near, body, from + up, flat).is_none() && contact::first(near, body, from + up + flat, down).is_none()
+}
+
+fn roomy(near: &[Solid], height: f64, at: DVec3, rise: f64) -> DVec3 {
+    let around: Vec<DVec3> = (0..8).map(|k| (k as f64 * std::f64::consts::FRAC_PI_4).sin_cos()).map(|(x, z)| DVec3::new(x, 0.0, z)).collect();
+    let foot = (1..=ROOM_STEPS).fold(at, |foot, k| {
+        let body = Pill { side: ROOM * k as f64 / ROOM_STEPS as f64, low: LEG, high: height + rise };
+        let out = around.iter().filter_map(|dir| contact::clear_along(near, body, foot, *dir, ROOM_REACH));
+        out.min_by(|a, b| a.distance(foot).total_cmp(&b.distance(foot))).unwrap_or(foot)
+    });
+    contact::clear_along(near, Pill::player(height, 0.0, 0.0), foot, DVec3::Y, LEG).unwrap_or(foot)
 }
 
 fn stand(near: &[Solid], height: f64, foot: DVec3) -> Option<DVec3> {
@@ -67,6 +94,32 @@ impl Vertex {
         self.players.get_mut(&pid).unwrap().keeper = Keeper { spots, ..Keeper::default() };
     }
 
+    pub(crate) fn hand_over(&mut self, world: &World, pid: i32, body: i32, spot: DVec3) {
+        let Some(b) = world.bodies.get(&body) else { return };
+        let Some(now) = self.poses.frame(world, body) else { return };
+        let frame = self.shown(world, b);
+        let Some(height) = self.players.get(&pid).map(|p| p.height()) else { return };
+        let place = frame.world(spot);
+        let rise = (now.world(spot).y - self.poses.shown(world, b, true).world(spot).y).clamp(0.0, RISE);
+        let (_, near) = self.nearby_shown(world, place, NEAR);
+        let shown = roomy(&near, height, place, rise);
+        let spot = frame.local(shown);
+        let d = self.pace_of(world, body, spot, height, shown);
+        let p = self.players.get_mut(&pid).unwrap();
+        p.set_down(shown, body, d);
+        p.carrier = body;
+        p.air_ticks = 0;
+        p.keeper = Keeper { spots: vec![(body, spot)], waiting: Some((body, spot)), setback: Some(Setback::to(shown, d)) };
+    }
+
+    fn pace_of(&self, world: &World, body: i32, spot: DVec3, height: f64, shown: DVec3) -> DVec3 {
+        let Some(b) = world.bodies.get(&body) else { return DVec3::ZERO };
+        let frame = |(p, q)| crate::lego::Frame::new(p, q, b.proto.com).world(spot);
+        let d = frame(self.poses.now(world, b)) - frame(self.poses.was(world, b));
+        let d = crate::lego::ride::glide(d) + DVec3::Y * d.y;
+        if ground::reachable(world, height, shown, shown - d) { d } else { DVec3::ZERO }
+    }
+
     fn spots(&self, world: &World, at: DVec3) -> Vec<(i32, DVec3)> {
         let (bodies, near) = self.nearby(world, at, NEAR);
         bodies.iter().zip(&near).map(|(b, s)| (b.id, s.frame.local(at))).collect()
@@ -75,6 +128,10 @@ impl Vertex {
     pub(crate) fn keep_players(&mut self, world: &mut World) {
         let pids: Vec<i32> = self.players.keys().copied().collect();
         for pid in pids {
+            if let Keeper { waiting: Some((body, spot)), setback: Some(_), .. } = self.players[&pid].keeper {
+                self.hand_over(world, pid, body, spot);
+                continue;
+            }
             let (spots, setback) = {
                 let p = &self.players[&pid];
                 if p.keeper.waiting.is_some() || p.flags & PF_SEATED != 0 {
@@ -86,35 +143,40 @@ impl Vertex {
                     self.keep(world, p)
                 }
             };
-            let p = self.players.get_mut(&pid).unwrap();
-            if let Some(at) = setback {
-                let body = if p.carrier != -1 { p.carrier } else { spots.first().map_or(-1, |s: &(i32, DVec3)| s.0) };
-                p.keeper.waiting = Some((body, spots.iter().find(|s| s.0 == body).map_or(at, |s| s.1)));
+            if let Some(shown) = setback {
+                let carrier = self.players[&pid].carrier;
+                let body = if carrier != -1 { carrier } else { spots.first().map_or(-1, |s: &(i32, DVec3)| s.0) };
+                let spot = spots.iter().find(|s| s.0 == body).map(|s| s.1);
+                let d = spot.map_or(DVec3::ZERO, |s| self.pace_of(world, body, s, self.players[&pid].height(), shown));
+                let p = self.players.get_mut(&pid).unwrap();
                 if parallaxmc_engine::diag::on() {
-                    parallaxmc_engine::diag::line(format!("REMIS {} p={} de=({:.3},{:.3},{:.3}) vers=({:.3},{:.3},{:.3}) structure={} lag={}", world.tick, pid, p.pos.x, p.pos.y, p.pos.z, at.x, at.y, at.z, body, p.lag));
+                    parallaxmc_engine::diag::line(format!("REMIS {} p={} de=({:.3},{:.3},{:.3}) vers=({:.3},{:.3},{:.3}) structure={} lag={}", world.tick, pid, p.pos.x, p.pos.y, p.pos.z, shown.x, shown.y, shown.z, body, p.lag));
                 }
+                p.set_down(shown, body, d);
+                p.keeper.waiting = Some((body, spot.unwrap_or(shown)));
+                p.keeper.setback = Some(Setback::to(shown, d));
             }
-            if let Some(at) = setback {
-                p.set_down(at);
-            }
-            p.keeper.setback = setback;
+            let p = self.players.get_mut(&pid).unwrap();
             p.keeper.spots = spots;
         }
     }
 
     fn keep(&self, world: &World, p: &Player) -> (Vec<(i32, DVec3)>, Option<DVec3>) {
-        let pos = p.pos + p.ahead(false) + p.pushed();
+        let pos = p.foot();
         let height = p.height();
-        let (bodies, near) = self.nearby(world, pos, NEAR);
+        let (bodies, near) = self.nearby_shown(world, pos, NEAR);
         let ids: Vec<i32> = bodies.iter().map(|b| b.id).collect();
         let speed = bodies.iter().map(|b| self.speed_at(world, b, pos).length() as f64 * 0.05).fold(0.0, f64::max);
         let spots_at = |w: DVec3| ids.iter().zip(&near).map(|(id, s)| (*id, s.frame.local(w))).collect::<Vec<_>>();
         let late = speed * (p.lag + 2) as f64;
-        let core = Pill::player(height, INSET + late.min(SIDE_MOVING), LOW + late.min(LOW_MOVING));
+        let rise = if p.ride.lifting() { p.now.along().y.clamp(0.0, RISE) } else { 0.0 };
+        let firm = Pill::player(height, INSET + late.min(SIDE_MOVING), LOW + late.min(LOW_MOVING));
+        let core = Pill { low: firm.low + rise, ..firm };
         let starts: Vec<Option<DVec3>> = ids.iter().zip(&near).map(|(id, s)| p.keeper.spots.iter().find(|v| v.0 == *id).map(|v| s.frame.world(v.1)).filter(|w| w.distance(pos) < FAR)).collect();
         let crossed = starts.iter().zip(&near).position(|(from, s)| from.is_some_and(|f| !free_path(std::slice::from_ref(s), core, f, pos)));
         if crossed.is_none() && !contact::overlaps(&near, core, pos) {
-            return (spots_at(pos), None);
+            let sunk = rise > 0.0 && contact::overlaps(&near, firm, pos);
+            return (if sunk { p.keeper.spots.clone() } else { spots_at(pos) }, None);
         }
         let settle = |t: DVec3| {
             ground::lift(world, height, p.pos, t, crate::lego::player::STEP)

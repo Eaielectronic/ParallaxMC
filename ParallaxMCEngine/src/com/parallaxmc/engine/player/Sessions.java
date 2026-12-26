@@ -37,6 +37,12 @@ public final class Sessions {
         return all.remove(id);
     }
 
+    public void close() {
+        for (Session s : all.values()) {
+            s.echo.close();
+        }
+    }
+
     public Collection<Session> all() {
         return all.values();
     }

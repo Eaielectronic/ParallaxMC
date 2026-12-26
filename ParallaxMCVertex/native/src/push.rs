@@ -77,7 +77,7 @@ impl Vertex {
                 continue;
             }
             let p = &self.players[&pid];
-            let base = p.foot();
+            let base = self.arrival(p);
             let Some(s) = self.shove(world, p, base) else { continue };
             if parallaxmc_engine::diag::on() {
                 parallaxmc_engine::diag::line(format!("PUSH {} p={} base=({:.3},{:.3},{:.3}) out=({:.3},{:.3},{:.3}) kv={:.2} crush={} car={} lag={}", tick, pid, base.x, base.y, base.z, s.move_by.x, s.move_by.y, s.move_by.z, s.speed.length(), s.crush as u8, p.carrier, p.lag));

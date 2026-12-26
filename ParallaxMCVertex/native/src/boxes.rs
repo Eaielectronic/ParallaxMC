@@ -19,8 +19,9 @@ impl Vertex {
             changes.clear();
             let p = &self.players[&pid];
             let flags = p.flags;
-            let foot = p.foot();
             let (carrier, airborne, pvel, d) = (p.carrier, p.airborne, p.vel_s, p.now.along());
+            let ahead = self.late(p);
+            let foot = self.arrival(p);
             let height = p.height();
             let ack = p.box_ack;
             let ground = if p.on_ground && p.now.steep == DVec3::ZERO { foot.y } else { (p.ground + p.now.along().y).clamp(foot.y - JUMP, foot.y) };
@@ -122,7 +123,7 @@ impl Vertex {
                 parallaxmc_engine::diag::line(format!("BOX {} p={} cands={} slots={} kept={} changes={} worst_rank={:.3} foot=({:.3},{:.3},{:.3}) fall={:.2} rise={:.2} new={} gone={} rekey={} moved={} same={} lattice={} lag={}", tick, pid, total, k, cands.len(), changes.len(), worst, foot.x, foot.y, foot.z, fall, rise, st[0], st[1], st[2], st[3], st[4], st[5], p.boxes.lag as u8));
                 parallaxmc_engine::diag::line(format!("NEAR {} p={} {}", tick, pid, near));
             }
-            p.now.support = if carrier != -1 { p.boxes.support(carrier, foot, fall + crate::lego::ride::NEAR) } else { None };
+            p.now.support = if carrier != -1 { p.boxes.support(carrier, foot, fall + crate::lego::ride::NEAR).map(|s| s.down(ahead.y)) } else { None };
             self.write_boxes(world, pid, &changes, ack);
         }
         self.boxes_us = t_boxes.elapsed().as_micros() as u32;

@@ -441,7 +441,7 @@ impl World {
         }
         boxes.sort_unstable_by(|a, b| a.0.x.partial_cmp(&b.0.x).unwrap_or(std::cmp::Ordering::Equal));
         let mut moves: Vec<(i32, DVec3)> = Vec::new();
-        let linked: HashSet<(i32, i32)> = self.joints.values().flat_map(|j| [(j.a, j.b), (j.b, j.a)]).collect();
+        let linked = self.linked();
         for i in 0..boxes.len() {
             let (amin, amax, a) = boxes[i];
             for j in i + 1..boxes.len() {
@@ -477,7 +477,7 @@ impl World {
                 let mut s = 0.25;
                 while s <= 6.0 && best.is_none() {
                     for dir in [DVec3::Y, DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z] {
-                        if Self::deep_overlap(mover, pm + dir * s, qm, other, po, qo, 1) == 0 && self.open_way(mover, (pm, qm), dir * (s + 0.05)) {
+                        if Self::deep_overlap(mover, pm + dir * s, qm, other, po, qo, 1) == 0 && self.open_way(mover, other, &linked, dir * (s + 0.05)) {
                             best = Some(dir * (s + 0.05));
                             break;
                         }

@@ -360,8 +360,10 @@ fn fin_du_mode_pont_le_plancher_qui_monte_ne_pousse_pas_dans_le_trou() {
         }
         e.step(&w.buf).unwrap();
     }
-    let (by, crush) = push_of(&e, 7).expect("poussé par le plancher");
-    assert!(crush == 0 && by[1] > 0.5 && by[0].abs() + by[2].abs() < 0.05, "poussé de côté {by:?}, écrasé {crush}");
+    let side = push_of(&e, 7).map_or(0.0, |(by, crush)| by[0].abs() + by[2].abs() + crush as f64);
+    assert!(side < 0.05, "poussé de côté ou écrasé : {side}");
+    let (body, d, _, flags) = carry(&e, 7).expect("porté par le plancher");
+    assert!(body == 1 && flags & 1 == 0 && d[1] > 0.5, "lâché par le plancher : {body} {d:?} {flags}");
 }
 
 fn crushed_out(roof: bool) -> [f64; 3] {

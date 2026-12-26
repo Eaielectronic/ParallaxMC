@@ -13,6 +13,7 @@ import com.parallaxmc.engine.physics.SimWorld;
 import com.parallaxmc.engine.player.Cushion;
 import com.parallaxmc.engine.player.Session;
 import com.parallaxmc.vertex.deck.Walker;
+import com.parallaxmc.vertex.deck.Deck;
 import com.parallaxmc.vertex.nms.DeckSync;
 import com.parallaxmc.vertex.nms.ShipSpace;
 import java.util.ArrayList;
@@ -35,7 +36,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
-import org.bukkit.util.Vector;
 import org.joml.Vector3f;
 
 public final class Seats {
@@ -299,7 +299,7 @@ public final class Seats {
         }
     }
 
-    public void stand(Player p, boolean teleport) {
+    public void stand(Player p, boolean aboard) {
         Seat t = byPlayer.remove(p.getUniqueId());
         if (t == null) {
             return;
@@ -315,16 +315,15 @@ public final class Seats {
             DiagLog.line("RB tick=%d p=%s raison=siege-sortie", Bukkit.getCurrentTick(), p.getName());
             v.resetBoxes = true;
         }
-        if (teleport && t.s.hasInfo && p.isOnline()) {
-            t.s.worldOfLocalGrid(t.ex, t.ey, t.ez, tmp);
-            Location l = p.getLocation();
-            p.teleport(new Location(p.getWorld(), tmp[0], tmp[1], tmp[2], l.getYaw(), l.getPitch()));
-            p.setVelocity(new Vector());
-            if (v != null) {
-                v.hoverUntil = Bukkit.getCurrentTick() + 12;
-            }
+        if (aboard && t.s.hasInfo && p.isOnline()) {
+            handOver(p, t);
         }
         unsync(t, p);
+    }
+
+    private void handOver(Player p, Seat t) {
+        VertexModule.of(engine).rider(p).handed = true;
+        t.s.world.cmd().u8(Cmd.HAND_OVER).i32(p.getEntityId()).i32(t.s.id).f64(t.ex).f64(t.ey).f64(t.ez);
     }
 
     private void unsync(Seat t, Player p) {
@@ -419,8 +418,7 @@ public final class Seats {
         if (!s.hasInfo || byPlayer.containsKey(p.getUniqueId()) || s.solid || manual && s.kind == Structure.FIXED) {
             return false;
         }
-        Location l = p.getLocation();
-        float[] foot = toLocal(s, l.getX(), l.getY(), l.getZ());
+        double[] foot = Deck.local(s, p);
         Walker w = new Walker(foot[0], foot[1], foot[2]);
         ShipSpace sp = new ShipSpace(engine).bind(s);
         sp.world = false;
@@ -516,7 +514,7 @@ public final class Seats {
             Input in = p.getCurrentInput();
             if (t.w != null) {
                 if (VertexModule.of(engine).deck.step(t, p, in)) {
-                    VertexModule.of(engine).deck.leave(p, t);
+                    VertexModule.of(engine).deck.leave(p, t, false);
                     continue;
                 }
             }

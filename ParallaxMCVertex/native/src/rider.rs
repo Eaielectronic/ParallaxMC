@@ -57,6 +57,11 @@ pub struct Player {
     pub unheard: u32,
     pub drift: f64,
     pub hold: Option<(i32, Vec3)>,
+    pub confirmed: bool,
+    pub beats: Option<u8>,
+    pub clock: crate::clock::Clock,
+    pub owed: i64,
+    pub climb: Option<f64>,
 }
 
 pub(crate) const REACH: f64 = 2.7;
@@ -83,13 +88,13 @@ impl Player {
         if self.flags & PF_SNEAK != 0 { 1.5 } else { 1.8 }
     }
 
-    pub fn set_down(&mut self, at: DVec3) {
-        self.pos = at;
+    pub fn set_down(&mut self, shown: DVec3, body: i32, d: DVec3) {
+        self.pos = shown - self.now.along();
         self.vel = DVec3::ZERO;
         self.vel_s = DVec3::ZERO;
         self.push_sent.clear();
         self.trail.clear();
-        self.ride = crate::lego::ride::Ride::default();
+        self.ride = crate::lego::ride::Ride::placed(shown.y, body, d, self.on_ground);
     }
 
     pub fn foot(&self) -> DVec3 {
@@ -123,6 +128,14 @@ impl Player {
         DVec3::new(s * cs - f * sn, 0.0, f * cs + s * sn) * speed
     }
 
+    pub fn pace(&self, moved: DVec3) -> DVec3 {
+        match self.beats {
+            Some(0) if moved.length_squared() < 1e-12 => self.vel,
+            Some(n) => moved / n.max(1) as f64,
+            None => moved,
+        }
+    }
+
     pub fn walk(&self) -> DVec3 {
         let n = self.trail.len();
         if n == 0 || self.carrier == -1 {
@@ -133,6 +146,9 @@ impl Player {
     }
 
     pub fn ahead(&self, skip_last: bool) -> DVec3 {
+        if self.keeper.waiting.is_some() {
+            return DVec3::ZERO;
+        }
         let n = self.trail.len();
         let end = if skip_last { n.saturating_sub(1) } else { n };
         let start = end.saturating_sub(self.lag.saturating_sub(1) + self.stale);

@@ -29,6 +29,7 @@ public final class Cmd {
     public static final int HOLD = 46;
     public static final int STEEP = 47;
     public static final int GUARD = 45;
+    public static final int HAND_OVER = 48;
 
     private MemorySegment seg;
     private long pos;

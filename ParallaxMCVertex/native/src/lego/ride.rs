@@ -24,6 +24,7 @@ const LIFT_GRAVITY: f64 = 0.02;
 const LOWER: f64 = 0.1;
 const LEAP: f64 = 0.15;
 const SUNK: f64 = 0.02;
+const SET: f64 = 0.05;
 const STEADY: f64 = 0.24;
 const SKIN: f64 = 0.002;
 const REST: f64 = 0.003;
@@ -42,6 +43,9 @@ pub struct Seen {
     pub on_ground: bool,
     pub vy: f64,
     pub fresh: bool,
+    pub placing: bool,
+    pub paced: bool,
+    pub owed: i64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -64,7 +68,14 @@ struct Sent {
     shift: f64,
     gravity: f64,
     drag: f64,
+    lift: f64,
     top: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Level {
+    read: f64,
+    kept: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -94,17 +105,24 @@ impl Feet {
     }
 }
 
+pub fn glide(d: DVec3) -> DVec3 {
+    let own = DVec3::new(d.x, 0.0, d.z);
+    if own.length_squared() < SLOW * SLOW { DVec3::ZERO } else { own }
+}
+
 #[derive(Clone, Debug)]
 pub struct Ride {
     body: i32,
     carried: DVec3,
     known: Option<(u32, Feet)>,
+    owed: i64,
     silent: u32,
     sent: VecDeque<Sent>,
     count: u32,
-    top: Option<f64>,
+    top: Option<Level>,
     under: Option<f64>,
     lifting: bool,
+    lift: f64,
     slide: bool,
     calm: bool,
     rest: u32,
@@ -113,11 +131,23 @@ pub struct Ride {
 
 impl Default for Ride {
     fn default() -> Self {
-        Ride { body: -1, carried: DVec3::ZERO, known: None, silent: 0, sent: VecDeque::new(), count: 0, top: None, under: None, lifting: false, slide: false, calm: false, rest: 0, jump: false }
+        Ride { body: -1, carried: DVec3::ZERO, known: None, owed: 0, silent: 0, sent: VecDeque::new(), count: 0, top: None, under: None, lifting: false, lift: 0.0, slide: false, calm: false, rest: 0, jump: false }
     }
 }
 
 impl Ride {
+    pub fn placed(y: f64, body: i32, d: DVec3, ground: bool) -> Ride {
+        let lifting = d.y > RISING;
+        let gravity = if lifting { LIFT_GRAVITY } else { GRAVITY };
+        let feet = Feet { y, vy: (d.y - gravity) * DRAG, ground: false, before: ground };
+        let first = Sent { push: d.y, shift: 0.0, gravity, drag: DRAG, lift: d.y, top: None };
+        Ride { body, carried: glide(d), known: Some((0, feet)), sent: VecDeque::from([first]), count: 1, top: Some(Level { read: y, kept: y }), lifting, ..Ride::default() }
+    }
+
+    pub fn weight(&self) -> f64 {
+        self.sent.back().map_or(GRAVITY, |s| s.gravity)
+    }
+
     pub fn calm(&mut self, calm: bool) {
         self.calm = calm;
     }
@@ -140,38 +170,48 @@ impl Ride {
     }
 
     fn feet(&mut self, seen: Seen, lag: usize) -> Feet {
-        if seen.fresh || self.known.is_none() {
-            let at = self.count.saturating_sub(lag as u32);
+        if seen.fresh && !seen.placing || self.known.is_none() {
+            let at = self.count.saturating_sub((lag as i64 - seen.owed).max(1) as u32);
+            self.owed = seen.owed;
             let (gravity, drag) = self.sent_at(at).map_or((GRAVITY, DRAG), |s| (s.gravity, s.drag));
             let moved = if seen.on_ground { 0.0 } else { seen.vy / (self.silent + 1) as f64 };
             let before = self.known.is_none_or(|(_, f)| f.ground);
             self.known = Some((at, Feet { y: seen.y, vy: (moved - gravity) * drag, ground: seen.on_ground, before }));
             self.silent = 0;
-        } else {
+        } else if !seen.placing && !seen.paced {
             self.silent += 1;
         }
         let (at, mut feet) = self.known.unwrap();
+        let floor = |k: u32| self.sent_at(k).and_then(|s| s.top);
+        if self.owed > 0 && let Some(s) = self.sent_at(at) {
+            feet.play(&Sent { push: 0.0, shift: 0.0, ..*s }, floor(at));
+        }
+        let mut late: Option<Sent> = None;
         for k in at + 1..self.count {
-            if let Some(s) = self.sent_at(k) {
-                feet.play(s, self.sent_at(k - 1).and_then(|s| s.top));
+            let Some(s) = self.sent_at(k) else { continue };
+            let held = late.take().map_or(*s, |l| Sent { push: s.push + l.push, shift: s.shift + l.shift, ..*s });
+            if self.owed < 0 && k == at + 1 && k + 1 < self.count {
+                late = Some(held);
+                continue;
             }
+            feet.play(&held, floor(k - 1));
         }
         feet
     }
 
     fn follow(&mut self, o: &mut Order, feet: Feet, d: DVec3, floor: Option<Support>) -> Option<f64> {
-        let was = std::mem::replace(&mut self.top, floor.map(|f| f.top));
+        let was = self.top.take();
         let under_was = std::mem::replace(&mut self.under, floor.and_then(|f| f.under));
         let lifting = std::mem::take(&mut self.lifting);
         let floor = floor?;
-        let top = match was {
-            Some(w) if (floor.top - w - d.y).abs() >= STEADY => w + d.y,
-            _ => floor.top,
-        };
+        let follows = |w: f64| (floor.top - w - d.y).abs() < STEADY;
+        let top = was.filter(|w| !follows(w.read) && !follows(w.kept)).map_or(floor.top, |w| w.kept + d.y);
+        self.top = Some(Level { read: floor.top, kept: top });
         let gap = top - feet.y;
         let rising = d.y > RISING;
-        let leaping = !feet.ground && feet.vy > d.y.max(0.0) + LEAP || self.jump && feet.ground && rising;
-        if leaping || !(-NEAR..STEP).contains(&gap) {
+        let given = if lifting { self.sent.back().map_or(0.0, |s| s.lift) } else { 0.0 };
+        let leaping = !feet.ground && feet.vy > d.y.max(given).max(0.0) + LEAP || self.jump && feet.ground && rising;
+        if leaping || !(d.y.min(0.0) - NEAR..d.y.max(0.0) * if lifting { 2.0 } else { 1.0 } + STEP).contains(&gap) {
             return Some(top);
         }
         let landing = feet.y + feet.vy < top;
@@ -181,6 +221,7 @@ impl Ride {
             o.push.y = v - feet.vy;
             o.gravity = if rising { LIFT_GRAVITY } else { GRAVITY };
             self.lifting = true;
+            self.lift = v;
         } else if feet.ground {
             o.push.y = d.y;
         } else if lifting {
@@ -190,6 +231,9 @@ impl Ride {
     }
 
     pub fn step(&mut self, seen: Seen, carry: Option<Carried>, push: Option<(DVec3, bool)>, floor: Option<Support>, lag: usize) -> Order {
+        if self.count == 1 && !self.lifting && let (Some((_, f)), Some(c), Some(under)) = (&mut self.known, carry, floor) {
+            f.ground = (under.top - c.d.y - f.y).abs() < SET;
+        }
         let feet = self.feet(seen, lag);
         let decay = if self.slide { KEEP } else if feet.before { GROUND } else { AIR };
         let mut o = Order { gravity: GRAVITY, ..Default::default() };
@@ -204,12 +248,10 @@ impl Ride {
         if carry.is_some() && self.body != body {
             self.carried = DVec3::ZERO;
         }
-        let own = DVec3::new(d.x, 0.0, d.z);
-        let slow = own.length_squared() < SLOW * SLOW;
-        let (glide, hop) = if slow { (DVec3::ZERO, own) } else { (own, DVec3::ZERO) };
-        o.push = glide - self.carried * decay;
-        o.shift = hop;
-        self.carried = glide;
+        let along = glide(d);
+        o.push = along - self.carried * decay;
+        o.shift = DVec3::new(d.x, 0.0, d.z) - along;
+        self.carried = along;
         self.body = body;
         let top = match carry {
             Some(_) => self.follow(&mut o, feet, d, floor),
@@ -230,7 +272,7 @@ impl Ride {
                 o.shift += p;
             }
         }
-        self.sent.push_back(Sent { push: 0.0, shift: 0.0, gravity: GRAVITY, drag: DRAG, top });
+        self.sent.push_back(Sent { push: 0.0, shift: 0.0, gravity: GRAVITY, drag: DRAG, lift: self.lift, top });
         self.count += 1;
         if self.sent.len() > HISTORY {
             self.sent.pop_front();

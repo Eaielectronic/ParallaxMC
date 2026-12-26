@@ -1,7 +1,7 @@
 use rapier3d::glamx::{DVec3, IVec3};
 
 use super::frame::Frame;
-use super::lattice::{EXPOSED, FILL, Lattice, RESERVED, SOLID};
+use super::lattice::{EXPOSED, FACING, FILL, Lattice, RESERVED, SOLID};
 use super::shape::Table;
 use super::shell::Shell;
 use super::probe::Probe;
@@ -14,6 +14,8 @@ pub const FLOOR: u8 = 2;
 pub const WIDE_FLOOR: u8 = 3;
 pub const CEILING: u8 = 4;
 pub const WALL: u8 = 5;
+pub const BEHIND: u8 = 7;
+const AROUND: f64 = 0.5;
 const CEIL_SLACK: f64 = 0.1;
 pub const SIDE_DOWN: f64 = 0.35;
 pub(super) const STEEP_TAG: f32 = 64.0;
@@ -158,6 +160,7 @@ struct Node {
     full: bool,
     rel: bool,
     res: bool,
+    facing: bool,
     cnt: u16,
 }
 
@@ -398,8 +401,9 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
                 };
                 if let Some(b) = b
                     && ((b - y0).abs() > 0.004 || slack > 0.0) && b >= ceil_lo - cs {
+                        let shift = super::wall::inset(lat, &probe, foot, i, j, k).map_or(DVec3::ZERO, |s| s.shift);
                         lat.occ[x] |= RESERVED;
-                        out.push(Cube { min: DVec3::new(m.x, b + slack, m.z), size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 7, lat.lo.y + j, lat.lo.z + k), kind: CEILING });
+                        out.push(Cube { min: DVec3::new(m.x, b + slack, m.z) + shift, size: cs, key: IVec3::new((lat.lo.x + i) * 8 + 7, lat.lo.y + j, lat.lo.z + k), kind: CEILING });
                         st.ceilings += 1;
                     }
                 break;
@@ -414,6 +418,8 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
     let up_hi = foot.y + view.height + view.up;
     let down_lo = foot.y + 0.3;
     let down_hi = foot.y + view.height + 1.0;
+    let (near, far) = view.swept();
+    let (near, far) = (near - DVec3::splat(AROUND), far + DVec3::splat(AROUND));
     let ny = n.y as usize;
     let nz = n.z as usize;
     for j in 0..ny {
@@ -437,18 +443,17 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
                     continue;
                 }
                 let air = |y: usize| lat.occ[y] & SOLID == 0;
-                let mut rel = false;
-                if lateral {
-                    rel = (i + 1 < nx && air(x + 1)) || (i > 0 && air(x - 1)) || (k + 1 < nz && air(x + nx)) || (k > 0 && air(x - nx));
-                }
-                if !rel && upward && j + 1 < ny && air(x + nxz) {
-                    rel = true;
-                }
-                if !rel && downward && j > 0 && air(x - nxz) {
-                    rel = true;
-                }
-                if rel {
-                    lat.occ[x] |= EXPOSED;
+                let m = lat.cell_min(lat.lo + IVec3::new(i as i32, j as i32, k as i32));
+                let open = [
+                    (lateral && i + 1 < nx && air(x + 1), far.x > m.x + cs),
+                    (lateral && i > 0 && air(x - 1), near.x < m.x),
+                    (lateral && k + 1 < nz && air(x + nx), far.z > m.z + cs),
+                    (lateral && k > 0 && air(x - nx), near.z < m.z),
+                    (upward && j + 1 < ny && air(x + nxz), true),
+                    (downward && j > 0 && air(x - nxz), true),
+                ];
+                if open.iter().any(|(face, _)| *face) {
+                    lat.occ[x] |= EXPOSED | if open.iter().any(|(face, seen)| *face && *seen) { FACING } else { 0 };
                 }
             }
         }
@@ -467,7 +472,7 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
         let lv = &mut sc.levels[0];
         for (x, fl) in lat.occ.iter().enumerate() {
             let full = fl & SOLID != 0 && fl & RESERVED == 0;
-            lv[x] = Node { full, rel: fl & EXPOSED != 0, res: fl & RESERVED != 0, cnt: full as u16 };
+            lv[x] = Node { full, rel: fl & EXPOSED != 0, res: fl & RESERVED != 0, facing: fl & FACING != 0, cnt: full as u16 };
         }
     }
     for l in 1..4 {
@@ -492,6 +497,7 @@ pub fn pack(lat: &mut Lattice, shell: &Shell, table: &Table, frame: &Frame, view
                         a.full &= ch.full;
                         a.rel |= ch.rel;
                         a.res |= ch.res;
+                        a.facing |= ch.facing;
                         a.cnt += ch.cnt;
                     }
                     node[((y * d.z + z) * d.x + x) as usize] = a;
@@ -532,7 +538,7 @@ fn visit(lat: &Lattice, view: &View, sc: &Scratch, l: usize, p: IVec3, out: &mut
     let min = lat.cell_min(c0);
     let key = IVec3::new(c0.x * 8 + l as i32, c0.y, c0.z);
     if node.full {
-        out.push(Cube { min, size, key, kind: LATTICE });
+        out.push(Cube { min, size, key, kind: if node.facing { LATTICE } else { BEHIND } });
         st.lattice += 1;
         return;
     }
@@ -545,7 +551,7 @@ fn visit(lat: &Lattice, view: &View, sc: &Scratch, l: usize, p: IVec3, out: &mut
         };
         next.insert(key, rough);
         if rough {
-            out.push(Cube { min, size, key, kind: ROUGH });
+            out.push(Cube { min, size, key, kind: if node.facing { ROUGH } else { BEHIND } });
             st.rough += 1;
             return;
         }

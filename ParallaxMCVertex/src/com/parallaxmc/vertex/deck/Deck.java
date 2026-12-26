@@ -223,7 +223,7 @@ public final class Deck {
                     DiagLog.line("DECK refus-echelle tick=%d p=%s id=%d", sw.tick, p.getName(), lad.id);
                 }
             }
-            if (!grounded(p)) {
+            if (!grounded(sw, p)) {
                 continue;
             }
             Rider v = vis.peek(p);
@@ -247,13 +247,17 @@ public final class Deck {
         boolean done = t.quit || !t.manual && (m == Mode.OFF || t.s.solid || t.calm >= calmTicks);
         t.landing = done ? t.landing + 1 : 0;
         if (t.landing > LANDING_TICKS) {
-            leave(p, t);
+            leave(p, t, !t.w.flying && rough(t.s, Mode.MOVE));
         }
     }
 
-    private static double[] local(Structure s, Player p) {
+    public static double[] local(Structure s, Player p) {
+        double[] at = s.world.aboard(p.getEntityId(), s.id);
+        if (at != null) {
+            return at;
+        }
         Location l = p.getLocation();
-        double[] at = new double[3];
+        at = new double[3];
         s.localGridOfWorld(l.getX(), l.getY(), l.getZ(), at);
         return at;
     }
@@ -284,8 +288,8 @@ public final class Deck {
         return null;
     }
 
-    private boolean grounded(Player p) {
-        if (p.isOnGround()) {
+    private boolean grounded(SimWorld sw, Player p) {
+        if (p.isOnGround() || sw.standing(p.getEntityId())) {
             return true;
         }
         Session v = e.sessions.get(p);
@@ -364,25 +368,31 @@ public final class Deck {
         out[2] = (s.lz + spin.z) / 20.0;
     }
 
-    public void leave(Player p, Seats.Seat t) {
+    public void leave(Player p, Seats.Seat t, boolean aboard) {
         Walker w = t.w;
         Structure s = t.s;
         DiagLog.line("DECK out tick=%d p=%s id=%d local=(%.3f,%.3f,%.3f)", s.world.tick, p.getName(), s.id, w.x, w.y, w.z);
-        double[] at = new double[3];
-        s.worldOfLocalGrid((float) w.x, (float) w.y + 0.001f, (float) w.z, at);
-        double[] sv = new double[3];
-        velocityAt(s, at, sv);
-        Vector3f lv = s.quat().transform(new Vector3f((float) w.vx, (float) w.vy, (float) w.vz));
         t.ex = (float) w.x;
         t.ey = (float) w.y + 0.001f;
         t.ez = (float) w.z;
-        seats().stand(p, false);
-        DeckSync.launch(p, sv[0] + lv.x, sv[1] + Math.max(lv.y, 0), sv[2] + lv.z);
+        seats().stand(p, aboard);
+        if (!aboard) {
+            launch(p, s, w);
+        }
         p.setFallDistance((float) w.fall);
         if (w.flying && p.getAllowFlight()) {
             p.setFlying(true);
         }
         left++;
+    }
+
+    private void launch(Player p, Structure s, Walker w) {
+        double[] at = new double[3];
+        s.worldOfLocalGrid((float) w.x, (float) w.y + 0.001f, (float) w.z, at);
+        double[] sv = new double[3];
+        velocityAt(s, at, sv);
+        Vector3f lv = s.quat().transform(new Vector3f((float) w.vx, (float) w.vy, (float) w.vz));
+        DeckSync.launch(p, sv[0] + lv.x, sv[1] + Math.max(lv.y, 0), sv[2] + lv.z);
     }
 
     public static double heading(Quaternionf q) {

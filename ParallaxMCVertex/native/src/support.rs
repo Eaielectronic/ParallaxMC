@@ -21,7 +21,7 @@ impl Vertex {
             let mut local = Vec3::ZERO;
             let mut airborne = false;
             if flags & PF_NO_CARRY == 0 {
-                let (bodies, near) = self.nearby(world, foot, NEAR);
+                let (bodies, near) = self.nearby_shown(world, foot, NEAR);
                 let mut best = f64::MAX;
                 for (b, solid) in bodies.iter().zip(&near) {
                     if b.proto.flags & FLAG_NO_CARRY != 0 {
@@ -41,9 +41,7 @@ impl Vertex {
                 if carrier == -1 && prev_carrier != -1 && !on_ground && air_ticks < 80
                     && let Some(b) = world.bodies.get(&prev_carrier)
                         && b.tier == 0 {
-                            let (seen_pos, seen_rot) = self.poses.now(world, b);
-                            let inv = seen_rot.inverse();
-                            let l = inv * (foot - seen_pos).as_vec3() + b.proto.com;
+                            let l = self.shown(world, b).local(foot).as_vec3();
                             let mn = b.grid.min.as_vec3();
                             let mx = b.grid.max_corner().as_vec3();
                             if l.x > mn.x - 0.8 && l.x < mx.x + 0.8 && l.z > mn.z - 0.8 && l.z < mx.z + 0.8 && l.y > mn.y - 2.0 && l.y < mx.y + 8.0 {

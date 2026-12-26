@@ -33,6 +33,9 @@ impl Vertex {
             world.out.f64(d.z);
             world.out.f32(dyaw);
             world.out.u8(flags);
+            for v in p.local.to_array() {
+                world.out.f32(v);
+            }
             world.out.end(s);
         }
         for (pid, d, body, airborne) in carried {

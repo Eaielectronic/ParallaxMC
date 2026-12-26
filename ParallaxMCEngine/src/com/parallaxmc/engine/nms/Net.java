@@ -314,11 +314,12 @@ public final class Net {
         return new ClientboundPlayerPositionPacket(id, new PositionMoveRotation(new Vec3(dx, y, dz), new Vec3(0, vy, 0), dyaw, 0f), ABS_Y);
     }
 
-    private static final VarHandle AWAITING = awaiting();
+    private static final VarHandle AWAITING = listenerField("awaitingPositionFromClient", Vec3.class);
+    private static final VarHandle JUST_TELEPORTED = listenerField("justTeleported", boolean.class);
 
-    private static VarHandle awaiting() {
+    private static VarHandle listenerField(String name, Class<?> type) {
         try {
-            return MethodHandles.privateLookupIn(ServerGamePacketListenerImpl.class, MethodHandles.lookup()).findVarHandle(ServerGamePacketListenerImpl.class, "awaitingPositionFromClient", Vec3.class);
+            return MethodHandles.privateLookupIn(ServerGamePacketListenerImpl.class, MethodHandles.lookup()).findVarHandle(ServerGamePacketListenerImpl.class, name, type);
         } catch (ReflectiveOperationException ex) {
             throw new IllegalStateException(ex);
         }
@@ -328,9 +329,11 @@ public final class Net {
         return sp.connection != null && AWAITING.get(sp.connection) != null;
     }
 
-    public static void setback(ServerPlayer sp, double x, double y, double z) {
+    public static void setback(ServerPlayer sp, double[] at, double[] speed) {
         sp.fallDistance = 0;
-        sp.connection.internalTeleport(new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, 0f, 0f), KEEP_LOOK);
+        sp.connection.internalTeleport(new PositionMoveRotation(new Vec3(at[0], at[1], at[2]), new Vec3(speed[0], speed[1], speed[2]), 0f, 0f), KEEP_LOOK);
+        sp.setDeltaMovement(Vec3.ZERO);
+        JUST_TELEPORTED.set(sp.connection, false);
     }
 
     public static final Set<Relative> KEEP_LOOK = EnumSet.of(Relative.Y_ROT, Relative.X_ROT);

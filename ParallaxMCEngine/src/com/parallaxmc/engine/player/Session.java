@@ -2,6 +2,7 @@ package com.parallaxmc.engine.player;
 
 import com.parallaxmc.engine.Observer;
 import com.parallaxmc.engine.Structure;
+import com.parallaxmc.engine.nms.Echo;
 import com.parallaxmc.engine.nms.Frame;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -21,6 +22,7 @@ public final class Session implements Observer {
     public final Set<Structure> spawned = new HashSet<>();
     public final Map<Integer, int[]> extraRiders = new HashMap<>();
     public final Frame out = new Frame();
+    public final Echo echo = new Echo();
     public int moves;
     public int grounded = Integer.MIN_VALUE;
     public Part render;
@@ -47,6 +49,7 @@ public final class Session implements Observer {
     }
 
     public void forget() {
+        echo.rest();
         for (Structure s : spawned) {
             s.viewers.remove(this);
         }

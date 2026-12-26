@@ -374,8 +374,8 @@ impl<L: Layer> Engine<L> {
             w.lap("rapier0");
             w.lanes[0].step_with_events(&hooks, &());
         }
-        w.lap("stop_at_terrain");
-        w.stop_at_terrain(0);
+        w.lap("stop_at_solids");
+        w.stop_at_solids(0);
         let slow_now = w.tick.is_multiple_of(w.cfg.slow_period.max(1));
         if slow_now {
             w.lanes[1].integration_parameters.dt = 0.05 * w.cfg.slow_period.max(1) as f32 / sub as f32;
@@ -385,7 +385,7 @@ impl<L: Layer> Engine<L> {
                 w.lap("rapier1");
                 w.lanes[1].step();
             }
-            w.stop_at_terrain(1);
+            w.stop_at_solids(1);
         }
         crate::diag::poll(w.tick);
         w.lap("calm_and_rescue");

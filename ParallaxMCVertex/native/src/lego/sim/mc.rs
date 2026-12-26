@@ -283,10 +283,9 @@ impl Client {
         self.vel.y = (self.vel.y - self.gravity) * modified(0.98, self.air_mod);
         self.vel.x *= f;
         self.vel.z *= f;
-        let stand = self.fits(shapes, STAND);
-        if stand {
+        if self.fits(shapes, STAND) {
             self.height = STAND;
-        } else {
+        } else if self.fits(shapes, CRAWL) {
             info.forced_pose = true;
             self.height = if self.fits(shapes, CROUCH) { CROUCH } else { CRAWL };
         }

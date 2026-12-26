@@ -16,6 +16,26 @@ impl Vertex {
         Solid { shell: &self.shells[&b.id], table: &self.shapes, frame: crate::lego::Frame::new(at, rot, b.proto.com) }
     }
 
+    pub(crate) fn late(&self, p: &Player) -> DVec3 {
+        if self.cfg.box_lag { p.now.along() } else { DVec3::ZERO }
+    }
+
+    pub(crate) fn arrival(&self, p: &Player) -> DVec3 {
+        p.foot() + self.late(p)
+    }
+
+    pub(crate) fn shown(&self, world: &World, b: &Body) -> crate::lego::Frame {
+        self.poses.shown(world, b, self.cfg.box_lag)
+    }
+
+    pub(crate) fn nearby_shown<'a>(&'a self, world: &'a World, at: DVec3, reach: f64) -> (Vec<&'a Body>, Vec<Solid<'a>>) {
+        let (bodies, mut near) = self.nearby(world, at, reach);
+        for (b, s) in bodies.iter().zip(&mut near) {
+            s.frame = self.shown(world, b);
+        }
+        (bodies, near)
+    }
+
     pub(crate) fn nearby<'a>(&'a self, world: &'a World, at: DVec3, reach: f64) -> (Vec<&'a Body>, Vec<Solid<'a>>) {
         world
             .live

@@ -3,6 +3,7 @@ package com.parallaxmc.engine.physics;
 import com.parallaxmc.engine.Structure;
 import it.unimi.dsi.fastutil.ints.Int2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -28,6 +29,7 @@ public final class SimWorld {
     public static final int OUT_BODY_POSE = 3;
     public static final int OUT_SECTION_REQ = 4;
     public static final int OUT_CARRY = 5;
+    public static final int OUT_BOX_SYNC = 14;
     public static final int OUT_BOX = 6;
     public static final int OUT_PUSH = 7;
     public static final int OUT_LIFT = 8;
@@ -37,7 +39,17 @@ public final class SimWorld {
     public static final int OUT_PROF = 15;
     public static final int OUT_SETBACK = 16;
 
-    public record Setback(double[] at, int body, double[] spot) {
+    public boolean standing(int pid) {
+        double[] c = carry.get(pid);
+        return c != null && ((int) c[5] & 1) == 0;
+    }
+
+    public double[] aboard(int pid, int body) {
+        double[] c = carry.get(pid);
+        return c != null && (int) c[0] == body ? new double[] {c[6], c[7], c[8]} : null;
+    }
+
+    public record Setback(double[] at, int body, double[] spot, double[] speed) {
     }
 
     public final Map<String, Double> nativeProf = new LinkedHashMap<>();
@@ -61,6 +73,7 @@ public final class SimWorld {
     public final Int2ObjectOpenHashMap<double[]> pushes = new Int2ObjectOpenHashMap<>();
     public final Int2ObjectOpenHashMap<double[]> rides = new Int2ObjectOpenHashMap<>();
     public final Int2ObjectOpenHashMap<Setback> setbacks = new Int2ObjectOpenHashMap<>();
+    public final IntOpenHashSet resynced = new IntOpenHashSet();
     public final Int2ObjectOpenHashMap<double[]> contacts = new Int2ObjectOpenHashMap<>();
     public final Int2DoubleOpenHashMap lifts = new Int2DoubleOpenHashMap();
     private Future<?> running;
@@ -169,6 +182,7 @@ public final class SimWorld {
         pushes.clear();
         rides.clear();
         setbacks.clear();
+        resynced.clear();
         lifts.clear();
         contacts.clear();
         for (Structure s : bodies.values()) {
@@ -258,13 +272,16 @@ public final class SimWorld {
                 }
                 case OUT_CARRY -> {
                     int pid = out.get(ValueLayout.JAVA_INT_UNALIGNED, q);
-                    double[] c = new double[6];
+                    double[] c = new double[9];
                     c[0] = out.get(ValueLayout.JAVA_INT_UNALIGNED, q + 4);
                     c[1] = out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 8);
                     c[2] = out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 16);
                     c[3] = out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 24);
                     c[4] = out.get(ValueLayout.JAVA_FLOAT_UNALIGNED, q + 32);
                     c[5] = out.get(ValueLayout.JAVA_BYTE, q + 36);
+                    for (int k = 0; k < 3; k++) {
+                        c[6 + k] = out.get(ValueLayout.JAVA_FLOAT_UNALIGNED, q + 37 + 4L * k);
+                    }
                     carry.put(pid, c);
                 }
                 case OUT_BOX -> {
@@ -311,7 +328,8 @@ public final class SimWorld {
                     r[7] = out.get(ValueLayout.JAVA_BYTE, q + 60);
                     rides.put(pid, r);
                 }
-                case OUT_SETBACK -> setbacks.put(out.get(ValueLayout.JAVA_INT_UNALIGNED, q), new Setback(triple(out, q + 4), out.get(ValueLayout.JAVA_INT_UNALIGNED, q + 28), triple(out, q + 32)));
+                case OUT_BOX_SYNC -> resynced.add(out.get(ValueLayout.JAVA_INT_UNALIGNED, q));
+                case OUT_SETBACK -> setbacks.put(out.get(ValueLayout.JAVA_INT_UNALIGNED, q), new Setback(triple(out, q + 4), out.get(ValueLayout.JAVA_INT_UNALIGNED, q + 28), triple(out, q + 32), triple(out, q + 56)));
                 case OUT_LIFT -> lifts.put(out.get(ValueLayout.JAVA_INT_UNALIGNED, q), out.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, q + 4));
                 case OUT_PUSH -> {
                     int pid = out.get(ValueLayout.JAVA_INT_UNALIGNED, q);

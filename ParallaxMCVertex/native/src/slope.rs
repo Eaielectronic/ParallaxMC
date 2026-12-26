@@ -66,7 +66,7 @@ impl Vertex {
                     let q = self.poses.now(world, b).1;
                     ![Vec3::X, Vec3::Y, Vec3::Z].iter().any(|a| (q * *a).y.abs() >= SLIDE_LEVEL)
                 }));
-                let foot = p.foot();
+                let foot = self.arrival(p);
                 let walk = DVec3::new(p.vel_s.x, 0.0, p.vel_s.z);
                 let grounded = p.on_ground || p.now.carry.is_some_and(|c| !c.airborne);
                 let terrain = rays.iter().any(|(dx, dz)| (0..=STEEP_TERRAIN).any(|k| world.class_at(foot + DVec3::new(*dx, -(k as f64) * 0.1 - 0.02, *dz)) == terrain::SOLID));
